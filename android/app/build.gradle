@@ -1,0 +1,132 @@
+import java.util.Base64
+
+apply plugin: 'com.android.application'
+
+def vCodeEnv = System.getenv("VERSION_CODE")
+def resolvedVersionCode = (vCodeEnv != null && vCodeEnv.trim().isInteger()) ? vCodeEnv.trim().toInteger() : 6
+def vNameEnv = System.getenv("VERSION_NAME")
+def resolvedVersionName = (vNameEnv != null && !vNameEnv.trim().isEmpty()) ? vNameEnv.trim() : "1.0.3"
+
+android {
+    namespace = "com.pakedrive.official"
+    compileSdk = rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        applicationId "com.pakedrive.official"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode resolvedVersionCode
+        versionName resolvedVersionName
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+            // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+            // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+
+    signingConfigs {
+        release {
+            def keystoreBase64 = System.getenv("KEYSTORE_BASE64")
+            def keystorePath = System.getenv("KEYSTORE_PATH")
+            def keystorePassword = System.getenv("KEYSTORE_PASSWORD")
+            def keyAliasName = System.getenv("KEY_ALIAS")
+            def keyPasswordEnv = System.getenv("KEY_PASSWORD")
+
+            File targetKeystoreFile = null
+
+            if (keystorePath != null && !keystorePath.trim().isEmpty()) {
+                def candidate = file(keystorePath.trim())
+                def ksFile = candidate.exists() ? candidate : rootProject.file(keystorePath.trim())
+                if (ksFile.exists()) {
+                    targetKeystoreFile = ksFile
+                }
+            }
+
+            if (targetKeystoreFile == null && keystoreBase64 != null && !keystoreBase64.trim().isEmpty()) {
+                try {
+                    def cleaned = keystoreBase64.replaceAll("\\s+", "")
+                    def decodedBytes = Base64.getDecoder().decode(cleaned)
+                    def tempDir = layout.buildDirectory.dir("tmp/keystore").get().asFile
+                    tempDir.mkdirs()
+                    def decodedKsFile = new File(tempDir, "release.jks")
+                    decodedKsFile.bytes = decodedBytes
+                    targetKeystoreFile = decodedKsFile
+                } catch (Exception ignored) {
+                    // Validation check in buildTypes.release reports missing/invalid keystore cleanly
+                }
+            }
+
+            if (targetKeystoreFile != null && targetKeystoreFile.exists()) {
+                storeFile = targetKeystoreFile
+                storePassword = keystorePassword ?: ""
+                keyAlias = keyAliasName ?: ""
+                keyPassword = (keyPasswordEnv != null && !keyPasswordEnv.trim().isEmpty()) ? keyPasswordEnv : (keystorePassword ?: "")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+
+            def releaseSigning = signingConfigs.getByName("release")
+            def isReleaseTask = gradle.startParameter.taskNames.any { it.toLowerCase().contains("release") }
+            if (isReleaseTask && (
+                releaseSigning.storeFile == null ||
+                !releaseSigning.storeFile.exists() ||
+                releaseSigning.storePassword == null ||
+                releaseSigning.storePassword.isEmpty() ||
+                releaseSigning.keyAlias == null ||
+                releaseSigning.keyAlias.isEmpty()
+            )) {
+                throw new org.gradle.api.GradleException(
+                    "Release build failed: Production upload signing is not configured! " +
+                    "Ensure KEYSTORE_BASE64 (or KEYSTORE_PATH), KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD are provided. " +
+                    "Fallback to debug signing in release builds is strictly disabled."
+                )
+            }
+            signingConfig releaseSigning
+        }
+    }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = true
+    }
+}
+
+repositories {
+    flatDir {
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch (Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

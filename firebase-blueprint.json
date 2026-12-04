@@ -1,0 +1,762 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account, CNIC verification, and optional driver partner credentials.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountType": {
+          "type": "string",
+          "enum": ["CLIENT", "DRIVER"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "cnic": {
+          "type": "string",
+          "maxLength": 25
+        },
+        "cnicExpiryDate": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "isNadraVerified": {
+          "type": "boolean"
+        },
+        "nadraVerificationStatus": {
+          "type": "string",
+          "enum": ["UNVERIFIED", "VERIFYING", "PENDING_ADMIN_APPROVAL", "PENDING_ADMIN_VERIFICATION", "NADRA_VERIFIED", "VERIFIED", "FAILED"]
+        },
+        "verificationRejectionReason": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "totalTrips": {
+          "type": "number"
+        },
+        "isDriverPartner": {
+          "type": "boolean"
+        },
+        "driverLicenseNumber": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "driverLicenseExpiry": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "isLicenseVerified": {
+          "type": "boolean"
+        },
+        "licenseIssuingAuthority": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "accountType",
+        "name",
+        "email",
+        "city",
+        "totalTrips",
+        "isNadraVerified",
+        "nadraVerificationStatus",
+        "isDriverPartner",
+        "isLicenseVerified",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Chauffeur-driven car rental booking owned by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "carId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "carName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "carCategory": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "carImageUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "tripType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "pickupCity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "pickupAddress": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "dropCity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "dropAddress": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "dateText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "timeText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "rentalDurationText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "withDriver": {
+          "type": "boolean"
+        },
+        "totalEstimatedPrice": {
+          "type": "number"
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "customerPhone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "customerCnic": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 25
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Requested", "Confirmed", "Driver Assigned", "On the Way", "Completed", "Cancelled"]
+        },
+        "driverName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "driverPhone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "vehiclePlateNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "advancePaid": {
+          "type": "number"
+        },
+        "paymentGateway": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "clientCreatedAtMs": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "carId",
+        "carName",
+        "carCategory",
+        "carImageUrl",
+        "tripType",
+        "pickupCity",
+        "pickupAddress",
+        "dropCity",
+        "dropAddress",
+        "dateText",
+        "timeText",
+        "rentalDurationText",
+        "withDriver",
+        "totalEstimatedPrice",
+        "customerName",
+        "customerPhone",
+        "customerCnic",
+        "status",
+        "driverName",
+        "driverPhone",
+        "vehiclePlateNumber",
+        "clientCreatedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PartnerVehicle": {
+      "title": "PartnerVehicle",
+      "description": "Publicly browsable fleet vehicle listed by a verified partner driver (no PII stored here).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "variant": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "make": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "dailyRate": {
+          "type": "number"
+        },
+        "tenHourRate": {
+          "type": "number"
+        },
+        "priceDisplay": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "rateType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "routeSnippet": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "fromCity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "toCity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "engineSpec": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "seats": {
+          "type": "number"
+        },
+        "transmission": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "fuelType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "serviceType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "isFeatured": {
+          "type": "boolean"
+        },
+        "rating": {
+          "type": "number"
+        },
+        "reviewCount": {
+          "type": "number"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "features": {
+          "type": "array"
+        },
+        "isPartnerCar": {
+          "type": "boolean"
+        },
+        "partnerDriverName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "variant",
+        "make",
+        "category",
+        "dailyRate",
+        "tenHourRate",
+        "priceDisplay",
+        "rateType",
+        "routeSnippet",
+        "fromCity",
+        "toCity",
+        "imageUrl",
+        "engineSpec",
+        "seats",
+        "transmission",
+        "fuelType",
+        "serviceType",
+        "isFeatured",
+        "rating",
+        "reviewCount",
+        "description",
+        "features",
+        "isPartnerCar",
+        "partnerDriverName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Public customer review for a fleet vehicle (no PII stored).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "carId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "rating": {
+          "type": "number"
+        },
+        "driverRating": {
+          "type": "number"
+        },
+        "comment": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "dateText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "verifiedTrip": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "carId",
+        "customerName",
+        "rating",
+        "driverRating",
+        "comment",
+        "dateText",
+        "verifiedTrip",
+        "createdAt"
+      ]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Per-user booking and service notification stored under users/{userId}/notifications.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "timestamp": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "isRead": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["booking", "alert", "promo"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "title", "message", "timestamp", "isRead", "type", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Per-user chat message with the rental advisor stored under users/{userId}/chatMessages.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sender": {
+          "type": "string",
+          "enum": ["user", "bot"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "timestamp": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "sender", "text", "timestamp", "createdAt"]
+    },
+    "DriverVerification": {
+      "title": "DriverVerification",
+      "description": "Driver identity, CNIC, license, selfie, Gemini AI Pre-Check, and Admin approval record.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "cnicNumber": {
+          "type": "string",
+          "minLength": 15,
+          "maxLength": 15,
+          "pattern": "^\\d{5}-\\d{7}-\\d$"
+        },
+        "cnicExpiryDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "licenseNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "licenseExpiryDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "cnicFrontUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150000
+        },
+        "cnicBackUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150000
+        },
+        "licenseFrontUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150000
+        },
+        "licenseBackUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150000
+        },
+        "selfieUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150000
+        },
+        "aiIsClear": {
+          "type": "boolean"
+        },
+        "aiIsValid": {
+          "type": "boolean"
+        },
+        "aiIsNotExpired": {
+          "type": "boolean"
+        },
+        "aiDetailsMatch": {
+          "type": "boolean"
+        },
+        "aiExtractedCnic": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "aiExtractedCnicExpiry": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "aiExtractedLicenseNumber": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "aiExtractedLicenseExpiry": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "aiFaceMatchConfirmed": {
+          "type": "boolean"
+        },
+        "aiFaceMatchNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "aiFlags": {
+          "type": "array"
+        },
+        "aiSummary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending Admin Approval", "Pending Admin Verification", "Approved", "Rejected"]
+        },
+        "rejectionReason": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "submittedAtMs": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "fullName",
+        "cnicNumber",
+        "cnicExpiryDate",
+        "licenseNumber",
+        "licenseExpiryDate",
+        "cnicFrontUrl",
+        "cnicBackUrl",
+        "licenseFrontUrl",
+        "licenseBackUrl",
+        "selfieUrl",
+        "aiIsClear",
+        "aiIsValid",
+        "aiIsNotExpired",
+        "aiDetailsMatch",
+        "aiFaceMatchConfirmed",
+        "aiFlags",
+        "aiSummary",
+        "status",
+        "submittedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile and verification state owned by userId."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Private notifications belonging to userId."
+    },
+    "/users/{userId}/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Private rental advisor chat messages belonging to userId."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Customer car rental bookings strictly readable/listable by the booking userId or admin."
+    },
+    "/partnerVehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/PartnerVehicle" },
+      "description": "Public fleet listings submitted by verified driver partners."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Public verified vehicle reviews."
+    },
+    "/driverVerifications/{verificationId}": {
+      "schema": { "$ref": "#/entities/DriverVerification" },
+      "description": "Private driver identity and license verification submissions owned by userId."
+    }
+  }
+}

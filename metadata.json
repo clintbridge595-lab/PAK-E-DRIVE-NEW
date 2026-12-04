@@ -1,0 +1,7 @@
+{
+  "name": "PAK E DRIVE",
+  "description": "PAK E DRIVE - Rent A Car. Pakistan's trusted car rental, intercity and wapsi car booking service across Karachi, Lahore, Islamabad, and all cities.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+

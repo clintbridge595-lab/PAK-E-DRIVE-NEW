@@ -1,0 +1,486 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Helper Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (isEmailVerified() && request.auth.token.email == 'clintbridge595@gmail.com')
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (Synchronized with firebase-blueprint.json)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'accountType', 'name', 'email', 'city', 'totalTrips',
+          'isNadraVerified', 'nadraVerificationStatus', 'isDriverPartner',
+          'isLicenseVerified', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'accountType', 'name', 'phone', 'email', 'photoUrl', 'cnic', 'cnicExpiryDate',
+          'isNadraVerified', 'nadraVerificationStatus', 'verificationRejectionReason', 'city', 'address',
+          'totalTrips', 'isDriverPartner', 'driverLicenseNumber', 'driverLicenseExpiry',
+          'isLicenseVerified', 'licenseIssuingAuthority', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.accountType in ['CLIENT', 'DRIVER']
+        && isBoundedString(data.name, 1, 100)
+        && (!('phone' in data) || isBoundedString(data.phone, 0, 30))
+        && isBoundedString(data.email, 1, 160)
+        && (!('photoUrl' in data) || isBoundedString(data.photoUrl, 0, 500))
+        && (!('cnic' in data) || isBoundedString(data.cnic, 0, 25))
+        && (!('cnicExpiryDate' in data) || isBoundedString(data.cnicExpiryDate, 0, 30))
+        && data.isNadraVerified is bool
+        && data.nadraVerificationStatus in ['UNVERIFIED', 'VERIFYING', 'PENDING_ADMIN_APPROVAL', 'PENDING_ADMIN_VERIFICATION', 'NADRA_VERIFIED', 'VERIFIED', 'FAILED']
+        && (!('verificationRejectionReason' in data) || isBoundedString(data.verificationRejectionReason, 0, 400))
+        && isBoundedString(data.city, 1, 60)
+        && (!('address' in data) || isBoundedString(data.address, 0, 240))
+        && data.totalTrips is number && data.totalTrips >= 0
+        && data.isDriverPartner is bool
+        && (!('driverLicenseNumber' in data) || isBoundedString(data.driverLicenseNumber, 0, 40))
+        && (!('driverLicenseExpiry' in data) || isBoundedString(data.driverLicenseExpiry, 0, 30))
+        && data.isLicenseVerified is bool
+        && (!('licenseIssuingAuthority' in data) || isBoundedString(data.licenseIssuingAuthority, 0, 100))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data, bookingId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'carId', 'carName', 'carCategory', 'carImageUrl',
+          'tripType', 'pickupCity', 'pickupAddress', 'dropCity', 'dropAddress',
+          'dateText', 'timeText', 'rentalDurationText', 'withDriver',
+          'totalEstimatedPrice', 'customerName', 'customerPhone', 'customerCnic',
+          'status', 'driverName', 'driverPhone', 'vehiclePlateNumber',
+          'clientCreatedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'carId', 'carName', 'carCategory', 'carImageUrl',
+          'tripType', 'pickupCity', 'pickupAddress', 'dropCity', 'dropAddress',
+          'dateText', 'timeText', 'rentalDurationText', 'withDriver',
+          'totalEstimatedPrice', 'customerName', 'customerPhone', 'customerCnic',
+          'status', 'driverName', 'driverPhone', 'vehiclePlateNumber',
+          'advancePaid', 'paymentGateway', 'clientCreatedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.id == bookingId
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isBoundedString(data.carId, 1, 80)
+        && isBoundedString(data.carName, 1, 120)
+        && isBoundedString(data.carCategory, 1, 40)
+        && isBoundedString(data.carImageUrl, 0, 300)
+        && isBoundedString(data.tripType, 1, 60)
+        && isBoundedString(data.pickupCity, 1, 60)
+        && isBoundedString(data.pickupAddress, 1, 240)
+        && isBoundedString(data.dropCity, 1, 60)
+        && isBoundedString(data.dropAddress, 1, 240)
+        && isBoundedString(data.dateText, 1, 40)
+        && isBoundedString(data.timeText, 1, 30)
+        && isBoundedString(data.rentalDurationText, 1, 80)
+        && data.withDriver is bool
+        && data.totalEstimatedPrice is number && data.totalEstimatedPrice >= 0
+        && isBoundedString(data.customerName, 1, 100)
+        && isBoundedString(data.customerPhone, 1, 30)
+        && isBoundedString(data.customerCnic, 1, 25)
+        && data.status in ['Requested', 'Confirmed', 'Driver Assigned', 'On the Way', 'Completed', 'Cancelled']
+        && isBoundedString(data.driverName, 1, 100)
+        && isBoundedString(data.driverPhone, 1, 30)
+        && isBoundedString(data.vehiclePlateNumber, 1, 30)
+        && (!('advancePaid' in data) || (data.advancePaid is number && data.advancePaid >= 0))
+        && (!('paymentGateway' in data) || isBoundedString(data.paymentGateway, 0, 60))
+        && data.clientCreatedAtMs is number && data.clientCreatedAtMs > 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPartnerVehicle(data, vehicleId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'variant', 'make', 'category',
+          'dailyRate', 'tenHourRate', 'priceDisplay', 'rateType',
+          'routeSnippet', 'fromCity', 'toCity', 'imageUrl', 'engineSpec',
+          'seats', 'transmission', 'fuelType', 'serviceType', 'isFeatured',
+          'rating', 'reviewCount', 'description', 'features', 'isPartnerCar',
+          'partnerDriverName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'variant', 'make', 'category',
+          'dailyRate', 'tenHourRate', 'priceDisplay', 'rateType',
+          'routeSnippet', 'fromCity', 'toCity', 'imageUrl', 'engineSpec',
+          'seats', 'transmission', 'fuelType', 'serviceType', 'isFeatured',
+          'rating', 'reviewCount', 'description', 'features', 'isPartnerCar',
+          'partnerDriverName', 'createdAt', 'updatedAt'
+        ])
+        && data.id == vehicleId
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isBoundedString(data.name, 1, 100)
+        && isBoundedString(data.variant, 1, 100)
+        && isBoundedString(data.make, 1, 50)
+        && isBoundedString(data.category, 1, 40)
+        && data.dailyRate is number && data.dailyRate >= 0
+        && data.tenHourRate is number && data.tenHourRate >= 0
+        && isBoundedString(data.priceDisplay, 1, 60)
+        && isBoundedString(data.rateType, 1, 30)
+        && isBoundedString(data.routeSnippet, 1, 120)
+        && isBoundedString(data.fromCity, 1, 60)
+        && isBoundedString(data.toCity, 1, 60)
+        && isBoundedString(data.imageUrl, 1, 300)
+        && isBoundedString(data.engineSpec, 1, 80)
+        && data.seats is number && data.seats >= 1 && data.seats <= 50
+        && isBoundedString(data.transmission, 1, 40)
+        && isBoundedString(data.fuelType, 1, 40)
+        && isBoundedString(data.serviceType, 1, 60)
+        && data.isFeatured is bool
+        && data.rating is number && data.rating >= 0 && data.rating <= 5
+        && data.reviewCount is number && data.reviewCount >= 0
+        && isBoundedString(data.description, 1, 500)
+        && data.features is list && data.features.size() >= 1 && data.features.size() <= 12
+        && data.features[0] is string && data.features[0].size() <= 80
+        && data.isPartnerCar is bool
+        && isBoundedString(data.partnerDriverName, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data, reviewId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'carId', 'customerName', 'rating', 'driverRating',
+          'comment', 'dateText', 'verifiedTrip', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'carId', 'customerName', 'rating', 'driverRating',
+          'comment', 'dateText', 'verifiedTrip', 'createdAt'
+        ])
+        && data.id == reviewId
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isBoundedString(data.carId, 1, 80)
+        && isBoundedString(data.customerName, 1, 100)
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.driverRating is number && data.driverRating >= 1 && data.driverRating <= 5
+        && isBoundedString(data.comment, 1, 500)
+        && isBoundedString(data.dateText, 1, 40)
+        && data.verifiedTrip is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data, notificationId) {
+      return data.keys().hasAll([
+          'id', 'title', 'message', 'timestamp', 'isRead', 'type', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'message', 'timestamp', 'isRead', 'type', 'createdAt'
+        ])
+        && data.id == notificationId
+        && isValidId(data.id)
+        && isBoundedString(data.title, 1, 120)
+        && isBoundedString(data.message, 1, 400)
+        && isBoundedString(data.timestamp, 1, 40)
+        && data.isRead is bool
+        && data.type in ['booking', 'alert', 'promo']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChatMessage(data, messageId) {
+      return data.keys().hasAll(['id', 'sender', 'text', 'timestamp', 'createdAt'])
+        && data.keys().hasOnly(['id', 'sender', 'text', 'timestamp', 'createdAt'])
+        && data.id == messageId
+        && isValidId(data.id)
+        && data.sender in ['user', 'bot']
+        && isBoundedString(data.text, 1, 2000)
+        && isBoundedString(data.timestamp, 1, 40)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDriverVerification(data, verificationId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'fullName', 'cnicNumber', 'cnicExpiryDate', 'licenseNumber', 'licenseExpiryDate',
+          'cnicFrontUrl', 'cnicBackUrl', 'licenseFrontUrl', 'licenseBackUrl', 'selfieUrl',
+          'aiIsClear', 'aiIsValid', 'aiIsNotExpired', 'aiDetailsMatch', 'aiFaceMatchConfirmed',
+          'aiFlags', 'aiSummary', 'status', 'submittedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'fullName', 'cnicNumber', 'cnicExpiryDate', 'licenseNumber', 'licenseExpiryDate',
+          'cnicFrontUrl', 'cnicBackUrl', 'licenseFrontUrl', 'licenseBackUrl', 'selfieUrl',
+          'aiIsClear', 'aiIsValid', 'aiIsNotExpired', 'aiDetailsMatch',
+          'aiExtractedCnic', 'aiExtractedCnicExpiry', 'aiExtractedLicenseNumber', 'aiExtractedLicenseExpiry',
+          'aiFaceMatchConfirmed', 'aiFaceMatchNote', 'aiFlags', 'aiSummary',
+          'status', 'rejectionReason', 'reviewedBy', 'submittedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.id == verificationId
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isBoundedString(data.fullName, 1, 100)
+        && data.cnicNumber is string && data.cnicNumber.matches('^\\d{5}-\\d{7}-\\d$')
+        && isBoundedString(data.cnicExpiryDate, 1, 30)
+        && isBoundedString(data.licenseNumber, 1, 50)
+        && isBoundedString(data.licenseExpiryDate, 1, 30)
+        && isBoundedString(data.cnicFrontUrl, 1, 150000)
+        && isBoundedString(data.cnicBackUrl, 1, 150000)
+        && isBoundedString(data.licenseFrontUrl, 1, 150000)
+        && isBoundedString(data.licenseBackUrl, 1, 150000)
+        && isBoundedString(data.selfieUrl, 1, 150000)
+        && data.aiIsClear is bool
+        && data.aiIsValid is bool
+        && data.aiIsNotExpired is bool
+        && data.aiDetailsMatch is bool
+        && (!('aiExtractedCnic' in data) || isBoundedString(data.aiExtractedCnic, 0, 30))
+        && (!('aiExtractedCnicExpiry' in data) || isBoundedString(data.aiExtractedCnicExpiry, 0, 30))
+        && (!('aiExtractedLicenseNumber' in data) || isBoundedString(data.aiExtractedLicenseNumber, 0, 50))
+        && (!('aiExtractedLicenseExpiry' in data) || isBoundedString(data.aiExtractedLicenseExpiry, 0, 30))
+        && data.aiFaceMatchConfirmed is bool
+        && (!('aiFaceMatchNote' in data) || isBoundedString(data.aiFaceMatchNote, 0, 300))
+        && data.aiFlags is list && data.aiFlags.size() <= 15
+        && (data.aiFlags.size() == 0 || (data.aiFlags[0] is string && data.aiFlags[0].size() <= 200))
+        && isBoundedString(data.aiSummary, 1, 600)
+        && data.status in ['Pending Admin Approval', 'Pending Admin Verification', 'Approved', 'Rejected']
+        && (!('rejectionReason' in data) || isBoundedString(data.rejectionReason, 0, 400))
+        && (!('reviewedBy' in data) || isBoundedString(data.reviewedBy, 0, 160))
+        && data.submittedAtMs is number && data.submittedAtMs > 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // Connection test single-doc read only (no writes, no list)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Admins registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+    }
+
+    // Private User Profiles (PII isolated to owner or admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isEmailVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && isOwner(userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isEmailVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'accountType', 'name', 'phone', 'photoUrl', 'cnic', 'cnicExpiryDate',
+              'isNadraVerified', 'nadraVerificationStatus', 'verificationRejectionReason', 'city', 'address',
+              'totalTrips', 'isDriverPartner', 'driverLicenseNumber', 'driverLicenseExpiry',
+              'isLicenseVerified', 'licenseIssuingAuthority', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isEmailVerified() && isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      // Master-Gated Subcollection: Notifications
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isEmailVerified()
+          && isValidId(userId) && isValidId(notificationId)
+          && isValidNotification(incoming(), notificationId)
+          && (isOwner(userId) || isAdmin())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isEmailVerified()
+          && isValidId(userId) && isValidId(notificationId)
+          && isValidNotification(incoming(), notificationId)
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && (isOwner(userId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if isEmailVerified()
+          && isValidId(userId) && isValidId(notificationId)
+          && (isOwner(userId) || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      // Master-Gated Subcollection: AI Advisor Chat Messages
+      match /chatMessages/{messageId} {
+        allow get: if isValidId(userId) && isValidId(messageId) && (isOwner(userId) || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isEmailVerified()
+          && isValidId(userId) && isValidId(messageId)
+          && isValidChatMessage(incoming(), messageId)
+          && (isOwner(userId) || isAdmin())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+    }
+
+    // Bookings Collection (PII isolated; list strictly enforced via resource.data.userId)
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId)
+        && (existing().userId == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isEmailVerified()
+        && isValidId(bookingId)
+        && isValidBooking(incoming(), bookingId)
+        && incoming().userId == request.auth.uid
+        && incoming().status in ['Requested', 'Confirmed']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isEmailVerified()
+        && isValidId(bookingId)
+        && isValidBooking(incoming(), bookingId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid
+            && !(existing().status in ['Cancelled', 'Completed'])
+            && incoming().status == 'Cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isEmailVerified() && isValidId(bookingId)
+        && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Public Fleet Listings from Verified Driver Partners (Zero PII)
+    match /partnerVehicles/{vehicleId} {
+      allow get: if isValidId(vehicleId);
+      allow list: if true;
+
+      allow create: if isEmailVerified()
+        && isValidId(vehicleId)
+        && isValidPartnerVehicle(incoming(), vehicleId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isEmailVerified()
+        && isValidId(vehicleId)
+        && isValidPartnerVehicle(incoming(), vehicleId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'dailyRate', 'tenHourRate', 'priceDisplay', 'isFeatured', 'description', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isEmailVerified() && isValidId(vehicleId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Public Customer Reviews (Zero PII)
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+
+      allow create: if isEmailVerified()
+        && isValidId(reviewId)
+        && isValidReview(incoming(), reviewId)
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow delete: if isEmailVerified() && isValidId(reviewId)
+        && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Driver Identity & License Verification Submissions (PII isolated to owner or admin)
+    match /driverVerifications/{verificationId} {
+      allow get: if isSignedIn() && isValidId(verificationId)
+        && (existing().userId == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isEmailVerified()
+        && isValidId(verificationId)
+        && isValidDriverVerification(incoming(), verificationId)
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'Pending Admin Approval'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isEmailVerified()
+        && isValidId(verificationId)
+        && isValidDriverVerification(incoming(), verificationId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow delete: if isEmailVerified() && isValidId(verificationId)
+        && (existing().userId == request.auth.uid || isAdmin());
+    }
+  }
+}
