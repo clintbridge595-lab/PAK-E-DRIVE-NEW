@@ -19,6 +19,7 @@ import {
   db,
   OperationType,
   handleFirestoreError,
+  isFirestoreOfflineError,
   sanitizeFirestoreId,
   clampString,
   signInWithGooglePopup,
@@ -369,7 +370,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const task = (async () => {
       try {
-        const snap = await getDoc(userRef);
+        let snap;
+        try {
+          snap = await getDoc(userRef);
+        } catch (readErr) {
+          if (isFirestoreOfflineError(readErr)) {
+            await new Promise((resolve) => setTimeout(resolve, 1200));
+            try {
+              snap = await getDoc(userRef);
+            } catch (retryReadErr) {
+              if (isFirestoreOfflineError(retryReadErr)) {
+                return;
+              }
+              throw retryReadErr;
+            }
+          } else {
+            throw readErr;
+          }
+        }
+
         if (!snap.exists()) {
           const newUserDoc = {
             uid: user.uid,
@@ -399,6 +418,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           try {
             await setDoc(userRef, newUserDoc);
           } catch (writeErr) {
+            if (isFirestoreOfflineError(writeErr)) {
+              return;
+            }
             // Handle concurrent multi-tab creation race where another client created the doc first
             try {
               const retrySnap = await getDoc(userRef);
@@ -410,6 +432,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
       } catch (error) {
+        if (isFirestoreOfflineError(error)) {
+          return;
+        }
         if (error instanceof Error && error.message.startsWith('{')) {
           throw error;
         }
@@ -445,6 +470,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     return () => unsub();
   }, [ensureUserDoc]);
+
+  // Retry user document sync automatically if device comes back online
+  useEffect(() => {
+    if (!firebaseUser) return;
+    const handleOnline = async () => {
+      try {
+        await ensureUserDoc(firebaseUser);
+        const adminSnap = await getDoc(doc(db, 'admins', firebaseUser.uid));
+        setIsAdminDoc(adminSnap.exists());
+      } catch {}
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [firebaseUser, ensureUserDoc]);
 
   // Public Firestore listeners (partnerVehicles & reviews — zero PII)
   useEffect(() => {
@@ -490,7 +529,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setPartnerCars(loaded);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'partnerVehicles');
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.LIST, 'partnerVehicles');
+        }
       }
     );
 
@@ -517,7 +558,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setFirestoreReviews(loaded);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'reviews');
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.LIST, 'reviews');
+        }
       }
     );
 
@@ -562,7 +605,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       },
       (error) => {
-        handleFirestoreError(error, OperationType.GET, userPath);
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.GET, userPath);
+        }
       }
     );
 
@@ -608,7 +653,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setBookings(loaded);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'bookings');
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.LIST, 'bookings');
+        }
       }
     );
 
@@ -636,7 +683,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, notifsPath);
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.LIST, notifsPath);
+        }
       }
     );
 
@@ -662,7 +711,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, chatPath);
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.LIST, chatPath);
+        }
       }
     );
 
@@ -679,7 +730,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setMyVerification(list[0] || null);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'driverVerifications');
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.LIST, 'driverVerifications');
+        }
       }
     );
 
@@ -718,7 +771,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setDriverVerifications(list);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'driverVerifications');
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.LIST, 'driverVerifications');
+        }
       }
     );
 
@@ -771,7 +826,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         type: 'booking',
         createdAt: serverTimestamp()
       }).catch((error) => {
-        handleFirestoreError(error, OperationType.CREATE, notifPath);
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.CREATE, notifPath);
+        }
       });
       return;
     }
@@ -828,7 +885,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             createdAt: serverTimestamp()
           });
         } catch (error) {
-          handleFirestoreError(error, OperationType.CREATE, bookingPath || notifPath);
+          if (!isFirestoreOfflineError(error)) {
+            handleFirestoreError(error, OperationType.CREATE, bookingPath || notifPath);
+          }
         }
       })();
     }
@@ -847,7 +906,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         status: 'Cancelled',
         updatedAt: serverTimestamp()
       }).catch((error) => {
-        handleFirestoreError(error, OperationType.UPDATE, path);
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.UPDATE, path);
+        }
       });
     }
   };
@@ -903,7 +964,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp()
       }).catch((error) => {
-        handleFirestoreError(error, OperationType.CREATE, path);
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.CREATE, path);
+        }
       });
     }
   };
@@ -928,7 +991,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         verifiedTrip: Boolean(safeReview.verifiedTrip),
         createdAt: serverTimestamp()
       }).catch((error) => {
-        handleFirestoreError(error, OperationType.CREATE, path);
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.CREATE, path);
+        }
       });
     }
   };
@@ -966,7 +1031,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await ensureUserDoc(currentUser, patch);
         await updateDoc(doc(db, 'users', currentUser.uid), payload);
       } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, userPath);
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.UPDATE, userPath);
+        }
       }
     })();
   };
@@ -1192,7 +1259,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           await deleteDoc(doc(db, 'users', uid));
           await signOutFirebase();
         } catch (error) {
-          handleFirestoreError(error, OperationType.DELETE, `users/${uid}`);
+          if (!isFirestoreOfflineError(error)) {
+            handleFirestoreError(error, OperationType.DELETE, `users/${uid}`);
+          }
         }
       })();
     }
@@ -1215,7 +1284,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
         });
       batch.commit().catch((error) => {
-        handleFirestoreError(error, OperationType.UPDATE, `users/${currentUser.uid}/notifications`);
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.UPDATE, `users/${currentUser.uid}/notifications`);
+        }
       });
     }
   };
@@ -1232,7 +1303,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         batch.delete(doc(db, 'users', currentUser.uid, 'notifications', safeId));
       });
       batch.commit().catch((error) => {
-        handleFirestoreError(error, OperationType.DELETE, `users/${currentUser.uid}/notifications`);
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.DELETE, `users/${currentUser.uid}/notifications`);
+        }
       });
     }
   };
@@ -1245,7 +1318,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const safeId = sanitizeFirestoreId(id, 'notif');
       const path = `users/${currentUser.uid}/notifications/${safeId}`;
       deleteDoc(doc(db, 'users', currentUser.uid, 'notifications', safeId)).catch((error) => {
-        handleFirestoreError(error, OperationType.DELETE, path);
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.DELETE, path);
+        }
       });
     }
   };
@@ -1286,7 +1361,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             createdAt: serverTimestamp()
           });
         } catch (error) {
-          handleFirestoreError(error, OperationType.CREATE, path);
+          if (!isFirestoreOfflineError(error)) {
+            handleFirestoreError(error, OperationType.CREATE, path);
+          }
         }
       })();
     }
@@ -1314,7 +1391,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           createdAt: serverTimestamp()
         });
       } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, `users/${currentUser.uid}/chatMessages/${userMsgId}`);
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.CREATE, `users/${currentUser.uid}/chatMessages/${userMsgId}`);
+        }
       }
     }
 
@@ -1375,7 +1454,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           createdAt: serverTimestamp()
         });
       } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, `users/${currentUser.uid}/chatMessages/${botMsgId}`);
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.CREATE, `users/${currentUser.uid}/chatMessages/${botMsgId}`);
+        }
       }
     }
   };

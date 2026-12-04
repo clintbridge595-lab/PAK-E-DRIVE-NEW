@@ -5,7 +5,13 @@ import {
   setPersistence,
   Auth
 } from 'firebase/auth';
-import { getFirestore, Firestore } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  Firestore
+} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const app: FirebaseApp =
@@ -14,9 +20,31 @@ export const app: FirebaseApp =
 export const auth: Auth = getAuth(app);
 setPersistence(auth, browserLocalPersistence).catch(() => {});
 
-export const firestore: Firestore = getFirestore(
-  app,
-  firebaseConfig.firestoreDatabaseId
-);
+function createFirestoreInstance(): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager()
+        })
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    try {
+      return initializeFirestore(
+        app,
+        { experimentalForceLongPolling: true },
+        firebaseConfig.firestoreDatabaseId
+      );
+    } catch {
+      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    }
+  }
+}
+
+export const firestore: Firestore = createFirestoreInstance();
 
 export { firebaseConfig };
