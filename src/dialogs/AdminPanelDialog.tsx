@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
+import { formatGoogleAuthError } from '../firebase';
 import { DriverVerificationSubmission } from '../types';
 import {
   X,
@@ -131,7 +132,7 @@ export const AdminPanelDialog: React.FC<AdminPanelDialogProps> = ({ onDismiss })
     try {
       await signInWithGoogle();
     } catch (err) {
-      setAuthError(formatReadableError(err, 'Sign-in failed.'));
+      setAuthError(formatGoogleAuthError(err));
     } finally {
       setAuthLoading(false);
     }

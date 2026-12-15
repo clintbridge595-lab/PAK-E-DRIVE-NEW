@@ -1,14 +1,13 @@
 import React, { useState } from 'react';
+import { postApiJson } from '../lib/api';
 import { BuildAnalysisResult } from '../types';
 import {
   X,
   Code2,
   Sparkles,
-  AlertTriangle,
   CheckCircle,
   Copy,
   Check,
-  FileCode,
   Terminal,
   RefreshCw
 } from 'lucide-react';
@@ -66,17 +65,12 @@ Execution failed for task ':app:compileDebugKotlin'.
     setAnalysisResult(null);
 
     try {
-      const res = await fetch('/api/analyze-build-log', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ logSnippet })
+      const data = await postApiJson<BuildAnalysisResult>('/api/analyze-build-log', {
+        logSnippet
       });
-      if (res.ok) {
-        const data = await res.json();
-        setAnalysisResult(data);
-        setIsAnalyzing(false);
-        return;
-      }
+      setAnalysisResult(data);
+      setIsAnalyzing(false);
+      return;
     } catch {}
 
     // Fallback heuristic analyzer matching GeminiBuildLogAnalyzer.kt

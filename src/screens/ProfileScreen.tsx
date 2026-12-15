@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
+import { formatGoogleAuthError } from '../firebase';
 import {
   ShieldCheck,
   CreditCard,
@@ -14,7 +15,8 @@ import {
   CloudCheck,
   Loader2,
   AlertCircle,
-  ClipboardCheck
+  ClipboardCheck,
+  HelpCircle
 } from 'lucide-react';
 
 export const ProfileScreen: React.FC = () => {
@@ -36,6 +38,7 @@ export const ProfileScreen: React.FC = () => {
     setShowBuildLogAnalyzer,
     setShowPrivacyPolicy,
     setShowAboutApp,
+    setShowFaqSupport,
     setPaymentCar,
     fleet,
     logout,
@@ -66,14 +69,7 @@ export const ProfileScreen: React.FC = () => {
     try {
       await signInWithGoogle();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to connect Google account.';
-      if (msg.includes('popup-closed-by-user')) {
-        setGoogleError('Sign-in popup was closed before finishing.');
-      } else if (msg.includes('popup-blocked')) {
-        setGoogleError('Popup blocked by browser. Please allow popups and try again.');
-      } else {
-        setGoogleError(msg);
-      }
+      setGoogleError(formatGoogleAuthError(err));
     } finally {
       setGoogleLoading(false);
     }
@@ -506,6 +502,19 @@ export const ProfileScreen: React.FC = () => {
 
       {/* Legal & App Details */}
       <div className="bg-white rounded-2xl border border-gray-200 p-2 shadow-xs space-y-1">
+        <button
+          onClick={() => setShowFaqSupport(true)}
+          className="w-full flex items-center justify-between p-3 rounded-xl hover:bg-gray-50 transition-colors text-left text-xs text-gray-800 font-medium cursor-pointer"
+        >
+          <span className="flex items-center gap-3">
+            <HelpCircle className="w-4 h-4 text-[#5038ED]" />
+            <span>FAQs: Rental Terms, Fuel &amp; Toll Taxes</span>
+          </span>
+          <span className="text-[11px] font-bold text-[#5038ED] bg-indigo-50 px-2 py-0.5 rounded">
+            Pakistan Guide
+          </span>
+        </button>
+
         <button
           onClick={() => setShowPrivacyPolicy(true)}
           className="w-full flex items-center justify-between p-3 rounded-xl hover:bg-gray-50 transition-colors text-left text-xs text-gray-800 font-medium"

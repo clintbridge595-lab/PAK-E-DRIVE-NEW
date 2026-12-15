@@ -16,7 +16,8 @@ import {
   Code2,
   CheckCircle,
   LogIn,
-  ClipboardCheck
+  ClipboardCheck,
+  HelpCircle
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -40,6 +41,7 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({ isOpen, onCl
     setShowBuildLogAnalyzer,
     setShowPrivacyPolicy,
     setShowAboutApp,
+    setShowFaqSupport,
     setPaymentCar,
     fleet
   } = useApp();
@@ -257,6 +259,17 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({ isOpen, onCl
           >
             <Code2 className="w-4 h-4 text-indigo-600" />
             <span>AI Build Log Analyzer</span>
+          </button>
+
+          <button
+            onClick={() => {
+              onClose();
+              setShowFaqSupport(true);
+            }}
+            className="w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-xl text-left cursor-pointer"
+          >
+            <HelpCircle className="w-4 h-4 text-[#5038ED]" />
+            <span>FAQs: Terms, Fuel &amp; Tolls</span>
           </button>
 
           <button

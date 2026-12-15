@@ -2,33 +2,70 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { uploadStorageFile } from '../firebase';
 import { Car } from '../types';
-import { X, Car as CarIcon, ShieldCheck, CheckCircle2, Upload, Loader2 } from 'lucide-react';
+import { X, Car as CarIcon, ShieldCheck, CheckCircle2, Upload, Loader2, AlertCircle } from 'lucide-react';
 
 interface DriverPartnerDialogProps {
   onDismiss: () => void;
 }
 
+function formatCnicInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 13);
+  if (digits.length <= 5) return digits;
+  if (digits.length <= 12) return `${digits.slice(0, 5)}-${digits.slice(5)}`;
+  return `${digits.slice(0, 5)}-${digits.slice(5, 12)}-${digits.slice(12)}`;
+}
+
 export const DriverPartnerDialog: React.FC<DriverPartnerDialogProps> = ({ onDismiss }) => {
-  const { cities, addPartnerCar, registerDriverPartner, firebaseUser } = useApp();
+  const { cities, addPartnerCar, registerDriverPartner, firebaseUser, userProfile } = useApp();
 
   const [carName, setCarName] = useState('Corolla GLi');
   const [variant, setVariant] = useState('1.3 VVT-i Auto');
   const [make, setMake] = useState('Toyota');
   const [category, setCategory] = useState('Sedan');
-  const [dailyRate, setDailyRate] = useState(7500);
-  const [tenHourRate, setTenHourRate] = useState(6500);
+  const [dailyRate, setDailyRate] = useState(6000);
+  const [tenHourRate, setTenHourRate] = useState(6000);
   const [city, setCity] = useState('Karachi');
   const [seats, setSeats] = useState(5);
-  const [driverName, setDriverName] = useState('Rao Imran');
-  const [phone, setPhone] = useState('+92 300 1234567');
-  const [cnic, setCnic] = useState('42101-5678901-3');
-  const [license, setLicense] = useState('DL-KHI-44391');
+  const [driverName, setDriverName] = useState(
+    userProfile.name && userProfile.name !== 'Guest Member' ? userProfile.name : ''
+  );
+  const [phone, setPhone] = useState(userProfile.phone || '');
+  const [cnic, setCnic] = useState(() =>
+    userProfile.cnic ? formatCnicInput(userProfile.cnic) : ''
+  );
+  const [license, setLicense] = useState(userProfile.driverLicenseNumber || '');
   const [vehiclePhoto, setVehiclePhoto] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const handleCategoryChange = (nextCat: string) => {
+    setCategory(nextCat);
+    if (nextCat === 'Van') setSeats(14);
+    else if (nextCat === 'SUV') setSeats(7);
+    else if (nextCat === 'Hatchback') setSeats(4);
+    else setSeats(5);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+
+    const formattedCnic = formatCnicInput(cnic);
+    if (formattedCnic.replace(/\D/g, '').length !== 13) {
+      setFormError('Please enter a valid 13-digit CNIC / NIC number before adding your vehicle.');
+      return;
+    }
+    if (!license.trim()) {
+      setFormError('Please enter your valid Driving License number.');
+      return;
+    }
+    if (Number(tenHourRate) <= 0) {
+      setFormError('Please enter a valid 10-hour rate in PKR.');
+      return;
+    }
+
+    setCnic(formattedCnic);
     setIsUploading(true);
 
     let resolvedImageUrl =
@@ -48,22 +85,23 @@ export const DriverPartnerDialog: React.FC<DriverPartnerDialogProps> = ({ onDism
       }
     }
 
+    const numericRate = Number(tenHourRate);
     const newCar: Car = {
       id: `partner_${Date.now()}`,
       name: carName,
       variant,
       make,
       category,
-      dailyRate: Number(dailyRate),
-      tenHourRate: Number(tenHourRate),
-      priceDisplay: `Rs. ${Number(tenHourRate).toLocaleString()} / 10h`,
+      dailyRate: numericRate || Number(dailyRate),
+      tenHourRate: numericRate,
+      priceDisplay: `Rs. ${numericRate.toLocaleString()} / 10h`,
       rateType: "/ 10h",
       routeSnippet: `${city} • Partner Fleet`,
       fromCity: city,
       toCity: "Intercity / Local",
       imageUrl: resolvedImageUrl,
-      engineSpec: "1.3L VVT-i",
-      seats: Number(seats),
+      engineSpec: variant || "1.3L VVT-i",
+      seats: Math.min(50, Math.max(1, Number(seats) || 5)),
       transmission: "Automatic",
       fuelType: "Petrol",
       serviceType: "Verified Partner Chauffeur",
@@ -74,12 +112,12 @@ export const DriverPartnerDialog: React.FC<DriverPartnerDialogProps> = ({ onDism
       features: ["Chilled AC", "Clean Interior", "Punctual Chauffeur", "City & Intercity"],
       isPartnerCar: true,
       partnerDriverName: driverName,
-      partnerCnic: cnic,
+      partnerCnic: formattedCnic,
       partnerPhone: phone
     };
 
     addPartnerCar(newCar);
-    registerDriverPartner(driverName, phone, firebaseUser?.email || "", cnic, license);
+    registerDriverPartner(driverName, phone, firebaseUser?.email || "", formattedCnic, license.trim());
     setIsUploading(false);
     setSubmitted(true);
   };
@@ -154,12 +192,29 @@ export const DriverPartnerDialog: React.FC<DriverPartnerDialogProps> = ({ onDism
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <div>
+                  <label className="text-gray-600 block mb-0.5">Make / Brand</label>
+                  <select
+                    value={make}
+                    onChange={(e) => setMake(e.target.value)}
+                    className="w-full p-2 bg-white border border-gray-200 rounded-lg text-xs font-semibold"
+                  >
+                    <option value="Toyota">Toyota</option>
+                    <option value="Honda">Honda</option>
+                    <option value="Suzuki">Suzuki</option>
+                    <option value="Changan">Changan</option>
+                    <option value="KIA">KIA</option>
+                    <option value="Hyundai">Hyundai</option>
+                    <option value="Audi">Audi</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
                 <div>
                   <label className="text-gray-600 block mb-0.5">Category</label>
                   <select
                     value={category ?? 'Sedan'}
-                    onChange={(e) => setCategory(e.target.value)}
+                    onChange={(e) => handleCategoryChange(e.target.value)}
                     className="w-full p-2 bg-white border border-gray-200 rounded-lg text-xs font-semibold"
                   >
                     <option value="Sedan">Sedan</option>
@@ -171,23 +226,40 @@ export const DriverPartnerDialog: React.FC<DriverPartnerDialogProps> = ({ onDism
                   </select>
                 </div>
                 <div>
+                  <label className="text-gray-600 block mb-0.5">Seats</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={Number.isFinite(seats) ? seats : 5}
+                    onChange={(e) => setSeats(Math.min(50, Math.max(1, Number(e.target.value) || 5)))}
+                    required
+                    className="w-full p-2 bg-white border border-gray-200 rounded-lg text-xs font-semibold"
+                  />
+                </div>
+                <div>
                   <label className="text-gray-600 block mb-0.5">10-Hour Rate (PKR)</label>
                   <input
                     type="number"
+                    min={1000}
                     value={Number.isFinite(tenHourRate) ? tenHourRate : 0}
-                    onChange={(e) => setTenHourRate(Number(e.target.value) || 0)}
+                    onChange={(e) => {
+                      const val = Number(e.target.value) || 0;
+                      setTenHourRate(val);
+                      setDailyRate(val);
+                    }}
                     required
                     className="w-full p-2 bg-white border border-gray-200 rounded-lg text-xs font-bold"
                   />
                 </div>
-                <div>
+                <div className="col-span-2">
                   <label className="text-gray-600 block mb-0.5">Base City</label>
                   <select
                     value={city ?? 'Karachi'}
                     onChange={(e) => setCity(e.target.value)}
                     className="w-full p-2 bg-white border border-gray-200 rounded-lg text-xs font-semibold"
                   >
-                    {cities.filter(c => c !== "All Cities").slice(0, 15).map(c => (
+                    {cities.filter(c => c !== "All Cities").map(c => (
                       <option key={c} value={c}>{c}</option>
                     ))}
                   </select>
@@ -225,9 +297,14 @@ export const DriverPartnerDialog: React.FC<DriverPartnerDialogProps> = ({ onDism
                   <label className="text-gray-600 block mb-0.5">Pakistani CNIC (13 Digits)</label>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    maxLength={15}
                     value={cnic ?? ''}
-                    onChange={(e) => setCnic(e.target.value)}
-                    placeholder="42101-XXXXXXX-X"
+                    onChange={(e) => {
+                      setCnic(formatCnicInput(e.target.value));
+                      if (formError) setFormError(null);
+                    }}
+                    placeholder="42101-1234567-1"
                     required
                     className="w-full p-2 bg-white border border-gray-200 rounded-lg text-xs font-mono"
                   />
@@ -237,13 +314,22 @@ export const DriverPartnerDialog: React.FC<DriverPartnerDialogProps> = ({ onDism
                   <input
                     type="text"
                     value={license ?? ''}
-                    onChange={(e) => setLicense(e.target.value)}
+                    onChange={(e) => {
+                      setLicense(e.target.value);
+                      if (formError) setFormError(null);
+                    }}
                     placeholder="e.g. DL-KHI-44391"
                     required
                     className="w-full p-2 bg-white border border-gray-200 rounded-lg text-xs font-mono"
                   />
                 </div>
               </div>
+              {formError && (
+                <p className="text-[11px] text-rose-600 font-semibold flex items-center gap-1 pt-0.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{formError}</span>
+                </p>
+              )}
               <div>
                 <label className="text-gray-600 block mb-0.5">Vehicle Photo (Optional Cloud Upload)</label>
                 <label className="flex items-center justify-between p-2 bg-white border border-dashed border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50">

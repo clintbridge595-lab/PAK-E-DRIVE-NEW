@@ -4,8 +4,10 @@ import { auth, firestore } from '../lib/firebase';
 import {
   uploadStorageFile,
   clampString,
-  sanitizeFirestoreId
+  sanitizeFirestoreId,
+  formatGoogleAuthError
 } from '../firebase';
+import { postApiJson } from '../lib/api';
 import { useApp } from '../context/AppContext';
 import { DriverVerificationResult } from '../types';
 import {
@@ -288,7 +290,7 @@ export const CnicVerificationDialog: React.FC<CnicVerificationDialogProps> = ({ 
     try {
       await signInWithGoogle();
     } catch (err) {
-      setStepError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
+      setStepError(formatGoogleAuthError(err));
     } finally {
       setIsAuthLoading(false);
     }
@@ -319,27 +321,18 @@ export const CnicVerificationDialog: React.FC<CnicVerificationDialogProps> = ({ 
 
     setIsVerifying(true);
     try {
-      const response = await fetch('/api/verify-driver-documents', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fullName: fullName.trim(),
-          cnicNumber: cnicInput.trim(),
-          cnicExpiryDate: cnicExpiry,
-          licenseNumber: licenseInput.trim(),
-          licenseExpiryDate: licenseExpiry,
-          cnicFrontBase64: cnicFront.dataUrl,
-          cnicBackBase64: cnicBack.dataUrl,
-          licenseFrontBase64: licenseFront.dataUrl,
-          licenseBackBase64: licenseBack.dataUrl,
-          selfieBase64: selfiePhoto.dataUrl
-        })
+      const data = await postApiJson<DriverVerificationResult>('/api/verify-driver-documents', {
+        fullName: fullName.trim(),
+        cnicNumber: cnicInput.trim(),
+        cnicExpiryDate: cnicExpiry,
+        licenseNumber: licenseInput.trim(),
+        licenseExpiryDate: licenseExpiry,
+        cnicFrontBase64: cnicFront.dataUrl,
+        cnicBackBase64: cnicBack.dataUrl,
+        licenseFrontBase64: licenseFront.dataUrl,
+        licenseBackBase64: licenseBack.dataUrl,
+        selfieBase64: selfiePhoto.dataUrl
       });
-
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data?.error || 'AI document pre-check failed.');
-      }
 
       const aiResult: DriverVerificationResult = {
         isClear: Boolean(data.isClear),

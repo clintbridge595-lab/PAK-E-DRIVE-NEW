@@ -79,16 +79,16 @@ export const INITIAL_FLEET: Car[] = [
     description: "Flagship Black Changan Oshan X7 300T with cascading chrome waterfall grille, full panoramic skyroof, ventilated leather seats, and executive motorway protocol chauffeur."
   },
 
-  // 2. Toyota Corolla Altis Grande 1.6 (Client Rate: 10 Hours Rs. 12,000/=)
+  // 2. Toyota Corolla Altis Grande 1.6 (Client Rate: 10 Hours Rs. 6,000/=)
   {
     id: "wapsi_corolla_16",
     name: "Corolla",
     variant: "Altis Grande 1.6",
     make: "Toyota",
     category: "Sedan",
-    dailyRate: 12000,
-    tenHourRate: 12000,
-    priceDisplay: "Rs. 12,000 / 10h",
+    dailyRate: 6000,
+    tenHourRate: 6000,
+    priceDisplay: "Rs. 6,000 / 10h",
     rateType: "/ 10h",
     routeSnippet: "Karachi Local Duty • Chilled AC",
     fromCity: "Karachi",
@@ -211,7 +211,7 @@ export const INITIAL_FLEET: Car[] = [
     reviewCount: 37,
     isFeatured: true,
     features: ["Presidency Protocol Standard", "Active Height Control", "Executive Sunroof", "Senior Chauffeur"],
-    description: "Presidency & VIP Protocol Toyota Land Cruiser V8. Client rate Rs. 28,000/= for 10 hours with verified chauffeur."
+    description: "Presidency & VIP Protocol Toyota Land Cruiser V8. Client rate Rs. 14,000/= for 10 hours with verified chauffeur."
   },
 
   // 7. Honda BR-V 7-Seater (Client Rate: 10 Hours Rs. 7,000/=)
@@ -296,16 +296,16 @@ export const INITIAL_FLEET: Car[] = [
   },
 
   // ================= CERTIFIED BULLET PROOF B6+ FLEET =================
-  // 10. BULLET PROOF RIVO B6+ (Client Rate: 10 Hours Rs. 6,000/=)
+  // 10. BULLET PROOF RIVO B6+ (Client Rate: 10 Hours Rs. 60,000/=)
   {
     id: "bp_revo_b6",
     name: "BULLET PROOF RIVO B6+",
     variant: "Armored B6+ Double Cabin",
     make: "Toyota",
     category: "Bullet Proof B6+",
-    dailyRate: 6000,
-    tenHourRate: 6000,
-    priceDisplay: "Rs. 6,000 / 10h",
+    dailyRate: 60000,
+    tenHourRate: 60000,
+    priceDisplay: "Rs. 60,000 / 10h",
     rateType: "/ 10h",
     routeSnippet: "Security Escort & Protocol",
     fromCity: "Rawalpindi",
@@ -320,7 +320,7 @@ export const INITIAL_FLEET: Car[] = [
     reviewCount: 19,
     isFeatured: true,
     features: ["CEN Level B6+ Ballistic Armor", "NATO 7.62x51mm Multi-Hit Glass", "Blast-Resistant Floor", "Run-Flat Tire Inserts"],
-    description: "Certified CEN Level B6+ Ballistic Armored Toyota Hilux Revo double cabin. Client rate Rs. 50,000/= for 10 hours. Multi-hit 7.62x51mm NATO protection, blast-resistant floor, and run-flat tyres."
+    description: "Certified CEN Level B6+ Ballistic Armored Toyota Hilux Revo double cabin. Client rate Rs. 60,000/= for 10 hours. Multi-hit 7.62x51mm NATO protection, blast-resistant floor, and run-flat tyres."
   },
 
   // 11. BULLET PROOF FORTUNER B6+ (Client Rate: 10 Hours Rs. 50,000/=)
@@ -404,16 +404,16 @@ export const INITIAL_FLEET: Car[] = [
     description: "Diplomatic & Presidential Standard CEN B6+ Armored Land Cruiser V8. Client rate Rs. 90,000/= for 12 hours. Complete perimeter ballistic protection, armored radiator, and run-flat system."
   },
 
-  // 14. Honda Civic RS Turbo (Client Rate: 10 Hours Rs. 70,000/=)
+  // 14. Honda Civic RS Turbo (Client Rate: 10 Hours Rs. 12,000/=)
   {
     id: "wapsi_civic_15",
     name: "Civic",
     variant: "1.5 RS Turbo",
     make: "Honda",
     category: "Sedan",
-    dailyRate: 70000,
-    tenHourRate: 70000,
-    priceDisplay: "Rs. 70,000 / 10h",
+    dailyRate: 12000,
+    tenHourRate: 12000,
+    priceDisplay: "Rs. 12,000 / 10h",
     rateType: "/ 10h",
     routeSnippet: "Lahore to Islamabad",
     fromCity: "Lahore",
@@ -668,7 +668,7 @@ export const INITIAL_REVIEWS: Review[] = [
     customerName: "Syed Bilal",
     rating: 5.0,
     driverRating: 4.9,
-    comment: "10-hour rate Rs. 8,000 is unbeatable for Corolla Grande in Karachi. AC was ice cold throughout the humid afternoon.",
+    comment: "10-hour rate Rs. 6,000 is unbeatable for Corolla Grande in Karachi. AC was ice cold throughout the humid afternoon.",
     dateText: "1 week ago",
     verifiedTrip: true
   },

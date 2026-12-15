@@ -99,7 +99,7 @@ export const CarCard: React.FC<CarCardProps> = ({ car, onViewDetails, onBookNow 
             e.stopPropagation();
             onBookNow(car);
           }}
-          className="w-full py-1.5 px-2 rounded-xl bg-[#5038ED] hover:bg-[#4323DF] text-white text-[11px] font-bold transition-all text-center shadow-[0_4px_12px_rgba(80,56,237,0.3)] active:scale-95"
+          className="w-full py-1.5 px-2 rounded-xl bg-[#7167d7] hover:bg-[#5f54c9] text-white text-[11px] font-bold transition-all text-center shadow-[0_4px_12px_rgba(113,103,215,0.35)] active:scale-95"
         >
           Book
         </button>

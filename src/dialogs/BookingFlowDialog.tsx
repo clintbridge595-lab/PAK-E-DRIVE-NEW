@@ -5,7 +5,8 @@ import {
   clampString,
   sanitizeFirestoreId,
   handleFirestoreError,
-  OperationType
+  OperationType,
+  formatGoogleAuthError
 } from '../firebase';
 import { useApp } from '../context/AppContext';
 import { Car, Booking } from '../types';
@@ -15,12 +16,29 @@ import {
   AlertCircle,
   WifiOff,
   Loader2,
-  ShieldCheck
+  ShieldCheck,
+  Tag
 } from 'lucide-react';
+import {
+  PAKISTAN_PROMO_CODES,
+  PromoCodeDefinition,
+  evaluatePromoCode
+} from '../data/pakistanFaqsAndPromos';
 
 interface BookingFlowDialogProps {
   car: Car;
   onDismiss: () => void;
+}
+
+function formatCnicInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 13);
+  if (digits.length <= 5) return digits;
+  if (digits.length <= 12) return `${digits.slice(0, 5)}-${digits.slice(5)}`;
+  return `${digits.slice(0, 5)}-${digits.slice(5, 12)}-${digits.slice(12)}`;
+}
+
+function isValidCnic(val: string): boolean {
+  return val.replace(/\D/g, '').length === 13;
 }
 
 export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDismiss }) => {
@@ -28,6 +46,7 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
     userProfile,
     cities,
     addBooking,
+    updateProfile,
     ensureUserDoc,
     signInWithGoogle,
     firebaseUser
@@ -62,15 +81,31 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
       : firebaseUser?.displayName || "Mehdi Raza"
   );
   const [customerPhone, setCustomerPhone] = useState(userProfile.phone || "+92 315 2292493");
-  const [customerCnic, setCustomerCnic] = useState(userProfile.cnic || "42101-9876543-1");
+  const [customerCnic, setCustomerCnic] = useState(() =>
+    userProfile.cnic ? formatCnicInput(userProfile.cnic) : ""
+  );
+  const [cnicGateCleared, setCnicGateCleared] = useState(() =>
+    isValidCnic(userProfile.cnic || "")
+  );
 
   const [cnicError, setCnicError] = useState("");
+  const [promoInput, setPromoInput] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState<PromoCodeDefinition | null>(null);
+  const [promoError, setPromoError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isAuthLoading, setIsAuthLoading] = useState(false);
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
+
+  useEffect(() => {
+    if (userProfile.cnic && isValidCnic(userProfile.cnic)) {
+      const formatted = formatCnicInput(userProfile.cnic);
+      setCustomerCnic((prev) => (isValidCnic(prev) ? prev : formatted));
+      setCnicGateCleared(true);
+    }
+  }, [userProfile.cnic]);
 
   useEffect(() => {
     const handleOnline = () => {
@@ -88,11 +123,33 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
     };
   }, []);
 
-  // Rate calculation
+  // Rate & Seasonal Holiday Promo calculation
   const baseRate = selectedTripType.includes("10 Hours")
     ? (car.tenHourRate || car.dailyRate)
     : car.dailyRate;
-  const totalEstimatedPrice = baseRate * durationDays;
+  const subtotalPrice = baseRate * durationDays;
+  const activePromoEval = appliedPromo ? evaluatePromoCode(appliedPromo.code, subtotalPrice) : null;
+  const discountAmount = activePromoEval?.valid ? activePromoEval.discountAmount : 0;
+  const totalEstimatedPrice = Math.max(0, subtotalPrice - discountAmount);
+
+  const handleApplyPromo = (overrideCode?: string) => {
+    const candidate = (overrideCode ?? promoInput).trim().toUpperCase();
+    const res = evaluatePromoCode(candidate, subtotalPrice);
+    if (!res.valid || !res.promo) {
+      setAppliedPromo(null);
+      setPromoError(res.error || "Invalid promo code.");
+      return;
+    }
+    setPromoInput(res.promo.code);
+    setAppliedPromo(res.promo);
+    setPromoError(null);
+  };
+
+  const handleRemovePromo = () => {
+    setAppliedPromo(null);
+    setPromoInput("");
+    setPromoError(null);
+  };
 
   const handleTripTypeChange = (type: string) => {
     setSelectedTripType(type);
@@ -116,11 +173,23 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
         setCustomerName(user.displayName);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google Sign-In failed.';
-      setSubmitError(msg);
+      setSubmitError(formatGoogleAuthError(err));
     } finally {
       setIsAuthLoading(false);
     }
+  };
+
+  const handleContinueAfterCnic = (e: React.FormEvent) => {
+    e.preventDefault();
+    const formattedCnic = formatCnicInput(customerCnic);
+    if (!isValidCnic(formattedCnic)) {
+      setCnicError("Please enter a valid 13-digit CNIC / NIC number (e.g. 42101-1234567-1)");
+      return;
+    }
+    setCnicError("");
+    setCustomerCnic(formattedCnic);
+    updateProfile({ cnic: formattedCnic });
+    setCnicGateCleared(true);
   };
 
   const handleConfirm = async (e: React.FormEvent) => {
@@ -128,12 +197,16 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
     setSubmitError(null);
 
     // CNIC check (Pakistani 13 digits format)
-    const cleanedCnic = customerCnic.replace(/\D/g, "");
-    if (cleanedCnic.length < 13) {
-      setCnicError("Please enter a valid 13-digit CNIC number (e.g. 42101-1234567-1)");
+    const formattedCnic = formatCnicInput(customerCnic);
+    if (!isValidCnic(formattedCnic)) {
+      setCnicError("Please enter a valid 13-digit CNIC / NIC number (e.g. 42101-1234567-1)");
       return;
     }
     setCnicError("");
+    setCustomerCnic(formattedCnic);
+    if (formattedCnic !== userProfile.cnic) {
+      updateProfile({ cnic: formattedCnic });
+    }
 
     if (!navigator.onLine) {
       setIsOnline(false);
@@ -171,14 +244,18 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
       totalEstimatedPrice,
       customerName,
       customerPhone,
-      customerCnic,
+      customerCnic: formattedCnic,
       status: "Confirmed",
       driverName: car.partnerDriverName || "Muhammad Aslam",
       driverPhone: car.partnerPhone || "+92 315 2292493",
       vehiclePlateNumber: "PED-786",
       createdAt: createdAtMs,
       advancePaid: Math.round(totalEstimatedPrice * 0.25),
-      paymentGateway: "Cash / Escrow"
+      paymentGateway: appliedPromo && discountAmount > 0
+        ? `Cash / Escrow (${appliedPromo.code})`
+        : "Cash / Escrow",
+      promoCode: appliedPromo && discountAmount > 0 ? appliedPromo.code : undefined,
+      discountAmount: appliedPromo && discountAmount > 0 ? discountAmount : undefined
     };
 
     const bookingPath = `bookings/${bookingId}`;
@@ -205,7 +282,7 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
         totalEstimatedPrice: Math.max(0, Number(newBooking.totalEstimatedPrice || 0)),
         customerName: clampString(newBooking.customerName, 100, userProfile.name || 'Customer'),
         customerPhone: clampString(newBooking.customerPhone, 30, '+92 315 2292493'),
-        customerCnic: clampString(newBooking.customerCnic, 25, '42101-0000000-0'),
+        customerCnic: clampString(formattedCnic, 25),
         status: 'Confirmed',
         driverName: clampString(newBooking.driverName, 100, 'Muhammad Aslam'),
         driverPhone: clampString(newBooking.driverPhone, 30, '+92 315 2292493'),
@@ -218,6 +295,7 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
       });
 
       await updateDoc(doc(firestore, 'users', currentUser.uid), {
+        cnic: clampString(formattedCnic, 25),
         totalTrips: (userProfile.totalTrips || 0) + 1,
         updatedAt: serverTimestamp()
       });
@@ -282,7 +360,57 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
           </button>
         </div>
 
-        {/* Form Body */}
+        {/* Passenger CNIC Gate Before Booking Form */}
+        {!cnicGateCleared ? (
+          <form onSubmit={handleContinueAfterCnic} className="p-5 space-y-4">
+            <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200">
+              <ShieldCheck className="w-5 h-5 text-[#5038ED] shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h4 className="text-sm font-bold text-gray-900">
+                  Passenger NIC / CNIC Required
+                </h4>
+                <p className="text-xs text-gray-600 leading-relaxed">
+                  Before booking any ride on PAK E DRIVE, please enter your 13-digit CNIC / NIC number for passenger verification.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-gray-800 block">
+                CNIC / NIC Number (13 Digits)
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={15}
+                value={customerCnic ?? ''}
+                onChange={(e) => {
+                  setCustomerCnic(formatCnicInput(e.target.value));
+                  if (cnicError) setCnicError("");
+                }}
+                placeholder="42101-1234567-1"
+                required
+                autoFocus
+                className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl text-sm font-mono focus:outline-none focus:border-[#132238]"
+              />
+              {cnicError && (
+                <p className="text-[11px] text-rose-600 font-semibold flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{cnicError}</span>
+                </p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-3 rounded-xl bg-[#7167d7] hover:bg-[#5f54c9] text-white text-xs sm:text-sm font-bold transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <CheckCircle className="w-4 h-4 text-emerald-300" />
+              <span>Save NIC &amp; Continue to Booking</span>
+            </button>
+          </form>
+        ) : (
+        /* Form Body */
         <form onSubmit={handleConfirm} className="p-4 sm:p-5 space-y-4 flex-1">
           {!isOnline && (
             <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
@@ -347,7 +475,7 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
                   onChange={(e) => setPickupCity(e.target.value)}
                   className="text-xs bg-white border border-gray-200 rounded-lg px-2 py-0.5 font-semibold text-gray-800"
                 >
-                  {cities.filter(c => c !== "All Cities").slice(0, 15).map(c => (
+                  {cities.filter(c => c !== "All Cities").map(c => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
@@ -370,7 +498,7 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
                   onChange={(e) => setDropCity(e.target.value)}
                   className="text-xs bg-white border border-gray-200 rounded-lg px-2 py-0.5 font-semibold text-gray-800"
                 >
-                  {cities.filter(c => c !== "All Cities").slice(0, 15).map(c => (
+                  {cities.filter(c => c !== "All Cities").map(c => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
@@ -471,11 +599,16 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
             <div>
               <input
                 type="text"
+                inputMode="numeric"
+                maxLength={15}
                 value={customerCnic ?? ''}
-                onChange={(e) => setCustomerCnic(e.target.value)}
+                onChange={(e) => {
+                  setCustomerCnic(formatCnicInput(e.target.value));
+                  if (cnicError) setCnicError("");
+                }}
                 placeholder="CNIC (e.g. 42101-1234567-1)"
                 required
-                className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#132238]"
+                className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl font-mono focus:outline-none focus:border-[#132238]"
               />
               {cnicError && (
                 <p className="text-[11px] text-rose-600 font-semibold mt-1 flex items-center gap-1">
@@ -486,18 +619,113 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
             </div>
           </div>
 
+          {/* Seasonal Pakistani Holiday Promo Code */}
+          <div className="bg-indigo-50/70 border border-indigo-200/80 rounded-2xl p-3 space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <label className="font-bold text-indigo-950 uppercase tracking-wider flex items-center gap-1.5">
+                <Tag className="w-3.5 h-3.5 text-[#5038ED]" />
+                <span>Pakistani Holiday Promo Code</span>
+              </label>
+              {appliedPromo && discountAmount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleRemovePromo}
+                  className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={promoInput}
+                onChange={(e) => {
+                  setPromoInput(e.target.value.toUpperCase());
+                  if (promoError) setPromoError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleApplyPromo();
+                  }
+                }}
+                placeholder="Enter code (e.g. EID20, PAKDAY14, RAMZAN15)"
+                className="flex-1 p-2.5 bg-white border border-indigo-200 rounded-xl font-mono uppercase text-xs focus:outline-none focus:border-[#5038ED]"
+              />
+              <button
+                type="button"
+                onClick={() => handleApplyPromo()}
+                className="px-4 py-2.5 rounded-xl bg-[#5038ED] hover:bg-[#3B20D0] text-white font-bold text-xs transition-colors cursor-pointer shrink-0"
+              >
+                Apply
+              </button>
+            </div>
+
+            {/* Quick-apply seasonal holiday tags */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {PAKISTAN_PROMO_CODES.map((p) => {
+                const isSelected = appliedPromo?.code === p.code;
+                return (
+                  <button
+                    key={p.code}
+                    type="button"
+                    onClick={() => handleApplyPromo(p.code)}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#5038ED] text-white border-[#5038ED]'
+                        : 'bg-white text-indigo-900 border-indigo-200 hover:bg-indigo-100/70'
+                    }`}
+                    title={p.title}
+                  >
+                    {p.code} • {p.badgeText}
+                  </button>
+                );
+              })}
+            </div>
+
+            {promoError && (
+              <p className="text-[11px] text-rose-600 font-semibold flex items-start gap-1">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{promoError}</span>
+              </p>
+            )}
+
+            {appliedPromo && discountAmount > 0 && (
+              <p className="text-[11px] text-emerald-800 font-semibold flex items-center gap-1 bg-emerald-100/80 px-2.5 py-1.5 rounded-xl">
+                <CheckCircle className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                <span>
+                  {appliedPromo.title} applied — saving PKR {discountAmount.toLocaleString()}!
+                </span>
+              </p>
+            )}
+          </div>
+
           {/* Estimated Total Price Summary */}
-          <div className="bg-emerald-50 rounded-2xl p-3 flex items-center justify-between">
+          <div className="bg-emerald-50 rounded-2xl p-3 flex items-center justify-between gap-2">
             <div>
               <span className="text-[10px] font-bold text-emerald-800 uppercase block">
                 Total Estimated Fare
               </span>
-              <span className="text-lg font-black text-emerald-900">
-                PKR {totalEstimatedPrice.toLocaleString()}
-              </span>
+              <div className="flex items-baseline gap-2 flex-wrap">
+                {discountAmount > 0 && (
+                  <span className="text-xs font-bold text-gray-500 line-through">
+                    PKR {subtotalPrice.toLocaleString()}
+                  </span>
+                )}
+                <span className="text-lg font-black text-emerald-900">
+                  PKR {totalEstimatedPrice.toLocaleString()}
+                </span>
+              </div>
+              {discountAmount > 0 && appliedPromo && (
+                <span className="text-[10px] font-bold text-emerald-700 block">
+                  {appliedPromo.code} Discount: -PKR {discountAmount.toLocaleString()}
+                </span>
+              )}
             </div>
-            <span className="text-[11px] text-emerald-800 font-semibold bg-emerald-100 px-2 py-1 rounded-lg">
-              No Hidden Charges
+            <span className="text-[11px] text-emerald-800 font-semibold bg-emerald-100 px-2 py-1 rounded-lg shrink-0">
+              {discountAmount > 0 ? 'Promo Applied' : 'No Hidden Charges'}
             </span>
           </div>
 
@@ -512,7 +740,7 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full py-3 rounded-xl bg-[#111827] hover:bg-black text-white text-xs sm:text-sm font-bold transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+            className="w-full py-3 rounded-xl bg-[#7167d7] hover:bg-[#5f54c9] text-white text-xs sm:text-sm font-bold transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
           >
             {isSubmitting ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -524,6 +752,7 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
             </span>
           </button>
         </form>
+        )}
       </div>
     </div>
   );

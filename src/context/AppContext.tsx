@@ -1,4 +1,6 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   collection,
@@ -23,8 +25,12 @@ import {
   sanitizeFirestoreId,
   clampString,
   signInWithGooglePopup,
+  completeGoogleRedirectLogin,
+  completeCustomTabTokenSignIn,
   signOutFirebase
 } from '../firebase';
+import { postApiJson } from '../lib/api';
+import { PAKISTAN_PROMO_CODES } from '../data/pakistanFaqsAndPromos';
 import {
   Car,
   PakistanRoute,
@@ -220,10 +226,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [partnerCars, setPartnerCars] = useState<Car[]>(() => {
     try {
       const savedCustom = localStorage.getItem('pakedrive_custom_cars');
-      if (savedCustom) return JSON.parse(savedCustom);
+      if (savedCustom) {
+        const parsed = JSON.parse(savedCustom) as Car[];
+        if (Array.isArray(parsed) && parsed.length > 0 && localStorage.getItem('pakedrive_partner_6000_v1') !== '1') {
+          parsed[0] = {
+            ...parsed[0],
+            dailyRate: 6000,
+            tenHourRate: 6000,
+            priceDisplay: 'Rs. 6,000 / 10h'
+          };
+          localStorage.setItem('pakedrive_custom_cars', JSON.stringify(parsed));
+        }
+        return parsed;
+      }
     } catch {}
     return [];
   });
+  const partnerRateMigratedRef = useRef<boolean>(false);
+  const partnerCarsOwnerRef = useRef<Record<string, string>>({});
+  const firestoreNotifIdsRef = useRef<Set<string>>(new Set());
   const fleet: Car[] = [...partnerCars, ...INITIAL_FLEET];
 
   // 2. Bookings State
@@ -448,8 +469,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return task;
   }, []);
 
-  // Auth listener
+  // Auth listener + redirect/deep-link completion
   useEffect(() => {
+    completeGoogleRedirectLogin()
+      .then((res) => {
+        if (res?.user) {
+          return ensureUserDoc(res.user);
+        }
+      })
+      .catch(() => {});
+
+    let listenerHandle: { remove: () => Promise<void> } | null = null;
+    if (Capacitor.isNativePlatform()) {
+      CapacitorApp.addListener('appUrlOpen', async ({ url }) => {
+        try {
+          const cred = await completeCustomTabTokenSignIn(url);
+          if (cred?.user) {
+            await ensureUserDoc(cred.user);
+          }
+        } catch {}
+      })
+        .then((handle) => {
+          listenerHandle = handle;
+        })
+        .catch(() => {});
+    }
+
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
@@ -466,9 +511,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsAdminDoc(false);
         setMyVerification(null);
         setDriverVerifications([]);
+        firestoreNotifIdsRef.current.clear();
       }
     });
-    return () => unsub();
+    return () => {
+      unsub();
+      if (listenerHandle) {
+        listenerHandle.remove().catch(() => {});
+      }
+    };
   }, [ensureUserDoc]);
 
   // Retry user document sync automatically if device comes back online
@@ -496,10 +547,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsubVehicles = onSnapshot(
       vehiclesQuery,
       (snapshot) => {
+        const ownerMap: Record<string, string> = {};
         const loaded: Car[] = snapshot.docs.map((d) => {
           const data = d.data();
+          const carId = String(data.id || d.id);
+          if (data.ownerId) {
+            ownerMap[carId] = String(data.ownerId);
+          }
           return {
-            id: String(data.id || d.id),
+            id: carId,
             name: String(data.name || ''),
             variant: String(data.variant || ''),
             make: String(data.make || ''),
@@ -526,6 +582,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             partnerDriverName: String(data.partnerDriverName || '')
           };
         });
+        partnerCarsOwnerRef.current = ownerMap;
+        if (loaded.length > 0) {
+          try {
+            if (localStorage.getItem('pakedrive_partner_6000_v1') !== '1') {
+              loaded[0] = {
+                ...loaded[0],
+                dailyRate: 6000,
+                tenHourRate: 6000,
+                priceDisplay: 'Rs. 6,000 / 10h'
+              };
+            }
+          } catch {}
+        }
         setPartnerCars(loaded);
       },
       (error) => {
@@ -569,6 +638,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubReviews();
     };
   }, [authReady]);
+
+  // One-time Firestore sync to persist the Rs. 6,000 / 10h rate only when current user owns it or is Admin
+  useEffect(() => {
+    if (partnerRateMigratedRef.current || partnerCars.length === 0 || !firebaseUser) return;
+    try {
+      if (localStorage.getItem('pakedrive_partner_6000_v1') === '1') {
+        partnerRateMigratedRef.current = true;
+        return;
+      }
+    } catch {}
+
+    const targetCar = partnerCars[0];
+    if (targetCar.tenHourRate === 6000 && targetCar.dailyRate === 6000) {
+      partnerRateMigratedRef.current = true;
+      try {
+        localStorage.setItem('pakedrive_partner_6000_v1', '1');
+      } catch {}
+      return;
+    }
+
+    const ownerId = partnerCarsOwnerRef.current[targetCar.id];
+    const isAdminUser =
+      isAdminDoc ||
+      (firebaseUser.email?.toLowerCase() === ADMIN_EMAIL && firebaseUser.emailVerified);
+    if (!isAdminUser && ownerId !== firebaseUser.uid) {
+      return;
+    }
+
+    partnerRateMigratedRef.current = true;
+    (async () => {
+      try {
+        await updateDoc(doc(db, 'partnerVehicles', targetCar.id), {
+          dailyRate: 6000,
+          tenHourRate: 6000,
+          priceDisplay: 'Rs. 6,000 / 10h',
+          updatedAt: serverTimestamp()
+        });
+        try {
+          localStorage.setItem('pakedrive_partner_6000_v1', '1');
+        } catch {}
+      } catch {
+        partnerRateMigratedRef.current = false;
+      }
+    })();
+  }, [partnerCars, firebaseUser, isAdminDoc]);
 
   // Authenticated user Firestore listeners (profile, bookings, notifications, chatMessages)
   useEffect(() => {
@@ -621,6 +735,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const loaded: Booking[] = snapshot.docs
           .map((d) => {
             const data = d.data();
+            const totalEstimatedPrice = Number(data.totalEstimatedPrice || 0);
+            const paymentGateway = data.paymentGateway ? String(data.paymentGateway) : undefined;
+            let promoCode: string | undefined;
+            let discountAmount: number | undefined;
+            const promoMatch = paymentGateway?.match(/\(([A-Z0-9]+)\)$/);
+            if (promoMatch?.[1]) {
+              const promoDef = PAKISTAN_PROMO_CODES.find((p) => p.code === promoMatch[1]);
+              if (promoDef) {
+                promoCode = promoDef.code;
+                if (promoDef.discountType === 'flat') {
+                  discountAmount = promoDef.discountValue;
+                } else {
+                  const approxSubtotal = Math.round(
+                    (totalEstimatedPrice * 100) / Math.max(1, 100 - promoDef.discountValue)
+                  );
+                  const rawDiscount = Math.max(0, approxSubtotal - totalEstimatedPrice);
+                  discountAmount = promoDef.maxDiscount
+                    ? Math.min(promoDef.maxDiscount, rawDiscount)
+                    : rawDiscount;
+                }
+              }
+            }
             return {
               id: String(data.id || d.id),
               carId: String(data.carId || ''),
@@ -636,7 +772,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               timeText: String(data.timeText || ''),
               rentalDurationText: String(data.rentalDurationText || ''),
               withDriver: Boolean(data.withDriver),
-              totalEstimatedPrice: Number(data.totalEstimatedPrice || 0),
+              totalEstimatedPrice,
               customerName: String(data.customerName || ''),
               customerPhone: String(data.customerPhone || ''),
               customerCnic: String(data.customerCnic || ''),
@@ -646,7 +782,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               vehiclePlateNumber: String(data.vehiclePlateNumber || 'PED-786'),
               createdAt: Number(data.clientCreatedAtMs || Date.now()),
               advancePaid: data.advancePaid !== undefined ? Number(data.advancePaid) : undefined,
-              paymentGateway: data.paymentGateway ? String(data.paymentGateway) : undefined
+              paymentGateway,
+              promoCode,
+              discountAmount
             };
           })
           .sort((a, b) => b.createdAt - a.createdAt);
@@ -667,6 +805,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsubNotifs = onSnapshot(
       notifsQuery,
       (snapshot) => {
+        const remoteIds = new Set<string>();
+        snapshot.docs.forEach((d) => remoteIds.add(String(d.data().id || d.id)));
+        firestoreNotifIdsRef.current = remoteIds;
         if (!snapshot.empty) {
           const loaded: NotificationItem[] = snapshot.docs.map((d) => {
             const data = d.data();
@@ -1247,7 +1388,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logout = () => {
     signOutFirebase().catch(() => {});
-    setUserProfile((prev) => ({ ...prev, isLoggedIn: false }));
+    firestoreNotifIdsRef.current.clear();
+    setBookings([]);
+    setNotifications(INITIAL_NOTIFICATIONS);
+    setChatMessages(INITIAL_CHAT_MESSAGES);
+    setMyVerification(null);
+    setDriverVerifications([]);
+    setUserProfile(DEFAULT_PROFILE);
+    try {
+      localStorage.removeItem('pakedrive_bookings');
+      localStorage.removeItem('pakedrive_profile');
+      localStorage.removeItem('pakedrive_notifications');
+      localStorage.removeItem('pakedrive_chat');
+    } catch {}
   };
 
   const deleteAccount = () => {
@@ -1265,36 +1418,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       })();
     }
+    firestoreNotifIdsRef.current.clear();
     setBookings([]);
+    setNotifications(INITIAL_NOTIFICATIONS);
+    setChatMessages(INITIAL_CHAT_MESSAGES);
+    setMyVerification(null);
+    setDriverVerifications([]);
     setUserProfile(DEFAULT_PROFILE);
+    try {
+      localStorage.removeItem('pakedrive_bookings');
+      localStorage.removeItem('pakedrive_profile');
+      localStorage.removeItem('pakedrive_notifications');
+      localStorage.removeItem('pakedrive_chat');
+    } catch {}
   };
 
   const markAllNotificationsAsRead = () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
 
     const currentUser = auth.currentUser;
-    if (currentUser && notifications.length > 0) {
-      const batch = writeBatch(db);
-      notifications
-        .filter((n) => !n.isRead)
-        .forEach((n) => {
+    if (currentUser) {
+      const remoteUnread = notifications.filter(
+        (n) => !n.isRead && firestoreNotifIdsRef.current.has(n.id)
+      );
+      if (remoteUnread.length > 0) {
+        const batch = writeBatch(db);
+        remoteUnread.forEach((n) => {
           const safeId = sanitizeFirestoreId(n.id, 'notif');
           batch.update(doc(db, 'users', currentUser.uid, 'notifications', safeId), {
             isRead: true
           });
         });
-      batch.commit().catch((error) => {
-        if (!isFirestoreOfflineError(error)) {
-          handleFirestoreError(error, OperationType.UPDATE, `users/${currentUser.uid}/notifications`);
-        }
-      });
+        batch.commit().catch((error) => {
+          if (!isFirestoreOfflineError(error)) {
+            console.warn('Unable to sync notification read status:', error);
+          }
+        });
+      }
     }
   };
 
   const clearNotifications = () => {
     const currentUser = auth.currentUser;
-    const toDelete = [...notifications];
+    const toDelete = notifications.filter((n) => firestoreNotifIdsRef.current.has(n.id));
     setNotifications([]);
+    firestoreNotifIdsRef.current.clear();
 
     if (currentUser && toDelete.length > 0) {
       const batch = writeBatch(db);
@@ -1304,22 +1472,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       batch.commit().catch((error) => {
         if (!isFirestoreOfflineError(error)) {
-          handleFirestoreError(error, OperationType.DELETE, `users/${currentUser.uid}/notifications`);
+          console.warn('Unable to clear remote notifications:', error);
         }
       });
     }
   };
 
   const deleteNotification = (id: string) => {
+    const existedRemotely = firestoreNotifIdsRef.current.has(id);
+    firestoreNotifIdsRef.current.delete(id);
     setNotifications((prev) => prev.filter((n) => n.id !== id));
 
     const currentUser = auth.currentUser;
-    if (currentUser) {
+    if (currentUser && existedRemotely) {
       const safeId = sanitizeFirestoreId(id, 'notif');
-      const path = `users/${currentUser.uid}/notifications/${safeId}`;
       deleteDoc(doc(db, 'users', currentUser.uid, 'notifications', safeId)).catch((error) => {
         if (!isFirestoreOfflineError(error)) {
-          handleFirestoreError(error, OperationType.DELETE, path);
+          console.warn('Unable to delete remote notification:', error);
         }
       });
     }
@@ -1399,16 +1568,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     let botReplyText = '';
     try {
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: userText })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.reply) {
-          botReplyText = data.reply;
-        }
+      const data = await postApiJson<{ reply?: string | null }>('/api/chat', { message: userText });
+      if (data?.reply) {
+        botReplyText = data.reply;
       }
     } catch {}
 
@@ -1416,22 +1578,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const q = userText.toLowerCase();
       if (q.includes('rate') || q.includes('price') || q.includes('cost') || q.includes('kiraya')) {
         botReplyText =
-          'Here are our verified client rates:\n• Toyota Corolla Altis: Rs. 12,000 / 10h\n• Honda BR-V: Rs. 7,000 / 10h\n• Honda Civic RS Turbo: Rs. 70,000 / 10h\n• Toyota Fortuner: Rs. 16,000 / 10h\n• Land Cruiser V8: Rs. 14,000 / 10h\n• Changan Oshan X7 FutureSense: Rs. 14,000 / 10h\n• Suzuki Alto VXR: Rs. 4,000 / 10h.';
+          'Here are our verified 10-hour chauffeur rates:\n• Suzuki Alto VXR: Rs. 4,000 / 10h\n• Toyota Corolla Altis Grande: Rs. 6,000 / 10h\n• Honda BR-V 7-Seater: Rs. 7,000 / 10h\n• Hilux Revo / Karvaan Plus: Rs. 10,000 / 10h\n• Honda Civic RS Turbo: Rs. 12,000 / 10h\n• Changan Oshan X7 / Land Cruiser V8: Rs. 14,000 / 10h\n• Toyota Fortuner / HiAce 224: Rs. 16,000 / 10h\n• Toyota Prado TX: Rs. 18,000 / 10h\n• Audi A6 Wedding VIP: Rs. 25,000 / 10h.';
       } else if (q.includes('chauffeur') || q.includes('driver') || q.includes('night') || q.includes('food')) {
         botReplyText =
-          'Chauffeur Policy:\n• All rides come with verified, background-checked commercial drivers.\n• In-city driving: Chauffeur food is complimentary; no extra night charge up to 10 hours.\n• Intercity outstation overnight: Driver stay allowance is standard Rs. 2,000/night.';
+          'Chauffeur Policy:\n• All rides come with verified, background-checked commercial drivers.\n• In-city driving: Chauffeur food is complimentary; no extra night charge up to 10 hours.\n• Intercity outstation overnight: Driver stay allowance is standard Rs. 2,500/night.';
       } else if (q.includes('bullet') || q.includes('b6') || q.includes('armored') || q.includes('security')) {
         botReplyText =
-          'PAK E DRIVE Certified CEN B6+ Armored Fleet:\nWe offer ballistic armored Toyota Revo, Fortuner, Prado, and Land Cruiser V8 with NATO 7.62x51mm protection, blast floor, and run-flat tires. Available in Islamabad, Rawalpindi, Peshawar, Lahore, and Karachi.';
+          'PAK E DRIVE Certified CEN B6+ Armored Fleet:\n• Bullet Proof Fortuner B6+ & Prado B6+: Rs. 50,000 / 10h\n• Bullet Proof Hilux Revo B6+: Rs. 60,000 / 10h\n• Bullet Proof Land Cruiser V8 B6+: Rs. 90,000 / 12h\nEquipped with NATO 7.62x51mm multi-hit glass, blast floor, and run-flat tires across Islamabad, Rawalpindi, Peshawar, Lahore, and Karachi.';
       } else if (q.includes('wedding') || q.includes('barat') || q.includes('audi') || q.includes('flower')) {
         botReplyText =
-          'Barat & Walima Special Package:\nOur Audi A6 Wedding VIP Quattro (Rs. 22,000 / 10h) includes fresh red rose and orchid floral decorations, suited chauffeur, and doorstep Barat venue protocol.';
+          'Barat & Walima Special Package:\nOur Audi A6 Wedding VIP Quattro (Rs. 25,000 / 10h) includes fresh red rose floral decorations, suited chauffeur, and doorstep Barat venue protocol.';
       } else if (q.includes('intercity') || q.includes('motorway') || q.includes('m-2') || q.includes('m-9')) {
         botReplyText =
           'Motorway Intercity Routes:\n• Karachi ➔ Hyderabad: Rs. 7,500 with toll & fuel (Only Drop)\n• Karachi ➔ Lahore: Rs. 50,000 with toll & fuel (Only Drop)\n• Karachi ➔ Islamabad: Rs. 70,000 with toll & fuel (Only Drop)\n• Karachi ➔ Multan: Rs. 40,000 with toll & fuel (Only Drop)';
       } else {
         botReplyText =
-          'PAK E DRIVE guarantees clean, chilled AC vehicles with verified chauffeurs across Karachi, Lahore, Islamabad, and 48+ cities. You can book directly in the app or tap WhatsApp (+92 315 2292493) for 24/7 custom booking assistance!';
+          'PAK E DRIVE guarantees clean, chilled AC vehicles with verified chauffeurs across Karachi, Lahore, Islamabad, and 47+ cities. You can book directly in the app or tap WhatsApp (+92 315 2292493) for 24/7 custom booking assistance!';
       }
     }
 

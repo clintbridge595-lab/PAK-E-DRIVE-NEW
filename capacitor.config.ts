@@ -4,6 +4,10 @@ const config: CapacitorConfig = {
   appId: 'com.pakedrive.official',
   appName: 'PAK E DRIVE',
   webDir: 'dist',
+  server: {
+    hostname: 'pakedrive.web.app',
+    androidScheme: 'https',
+  },
   android: {
     allowMixedContent: false,
     backgroundColor: '#141032',

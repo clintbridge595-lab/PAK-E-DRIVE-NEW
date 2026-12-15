@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useApp } from '../context/AppContext';
 import {
   APIProvider,
   Map as GoogleMap,
@@ -313,6 +314,9 @@ const MapContainerContent: React.FC<MapContainerContentProps> = ({
 };
 
 export const LiveTrackingScreen: React.FC<LiveTrackingScreenProps> = ({ onBack }) => {
+  const { cities } = useApp();
+  const cityOptions = cities.filter((c) => c !== 'All Cities');
+
   const [driverSpeed, setDriverSpeed] = useState(64);
   const [etaMinutes, setEtaMinutes] = useState(14);
 
@@ -334,6 +338,10 @@ export const LiveTrackingScreen: React.FC<LiveTrackingScreenProps> = ({ onBack }
   ];
 
   useEffect(() => {
+    setLiveRouteStats(null);
+  }, [selectedOrigin, selectedDestination]);
+
+  useEffect(() => {
     const interval = setInterval(() => {
       setDriverSpeed(Math.floor(58 + Math.random() * 14));
       setEtaMinutes((prev) => (prev <= 1 ? 14 : prev - 1));
@@ -341,19 +349,34 @@ export const LiveTrackingScreen: React.FC<LiveTrackingScreenProps> = ({ onBack }
     return () => clearInterval(interval);
   }, []);
 
-  const currentRoute =
-    popularRoutes.find(
-      (r) => r.origin === selectedOrigin && r.destination === selectedDestination
-    ) || popularRoutes[1];
+  const matchedRoute = popularRoutes.find(
+    (r) =>
+      (r.origin === selectedOrigin && r.destination === selectedDestination) ||
+      (r.origin === selectedDestination && r.destination === selectedOrigin)
+  );
+
+  const isSameCity = selectedOrigin === selectedDestination;
+  const fallbackDistanceKm = isSameCity ? 35 : 320;
+  const displayDistanceKm = liveRouteStats?.distanceKm || matchedRoute?.distanceKm || fallbackDistanceKm;
+  const displayHours = liveRouteStats?.durationMinutes
+    ? (liveRouteStats.durationMinutes / 60).toFixed(1)
+    : matchedRoute
+    ? matchedRoute.hours.toString()
+    : (displayDistanceKm / 78).toFixed(1);
+  const estimatedTolls = matchedRoute
+    ? matchedRoute.tolls
+    : isSameCity
+    ? 0
+    : Math.round((displayDistanceKm * 3.5) / 50) * 50;
+  const estimatedFare = matchedRoute
+    ? matchedRoute.baseFare
+    : isSameCity
+    ? 6000
+    : Math.max(7500, Math.round((displayDistanceKm * 48) / 500) * 500);
 
   const googleMapsDirectUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
     `${selectedOrigin}, Pakistan`
   )}&destination=${encodeURIComponent(`${selectedDestination}, Pakistan`)}&travelmode=driving`;
-
-  const displayDistanceKm = liveRouteStats?.distanceKm || currentRoute.distanceKm;
-  const displayHours = liveRouteStats?.durationMinutes
-    ? (liveRouteStats.durationMinutes / 60).toFixed(1)
-    : currentRoute.hours.toString();
 
   return (
     <div className="fixed inset-0 z-50 bg-white flex flex-col overflow-y-auto">
@@ -488,11 +511,11 @@ export const LiveTrackingScreen: React.FC<LiveTrackingScreenProps> = ({ onBack }
               onChange={(e) => setSelectedOrigin(e.target.value)}
               className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl font-semibold text-gray-900"
             >
-              <option value="Karachi">Karachi</option>
-              <option value="Lahore">Lahore</option>
-              <option value="Islamabad">Islamabad</option>
-              <option value="Rawalpindi">Rawalpindi</option>
-              <option value="Multan">Multan</option>
+              {cityOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -503,13 +526,11 @@ export const LiveTrackingScreen: React.FC<LiveTrackingScreenProps> = ({ onBack }
               onChange={(e) => setSelectedDestination(e.target.value)}
               className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl font-semibold text-gray-900"
             >
-              <option value="Hyderabad">Hyderabad</option>
-              <option value="Lahore">Lahore</option>
-              <option value="Islamabad">Islamabad</option>
-              <option value="Multan">Multan</option>
-              <option value="Faisalabad">Faisalabad</option>
-              <option value="Peshawar">Peshawar</option>
-              <option value="Quetta">Quetta</option>
+              {cityOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -584,11 +605,11 @@ export const LiveTrackingScreen: React.FC<LiveTrackingScreenProps> = ({ onBack }
               </div>
               <div>
                 <span className="text-[10px] text-gray-400 font-bold block uppercase">Motorway Tolls</span>
-                <span className="font-bold text-emerald-700">Rs. {currentRoute.tolls.toLocaleString()}</span>
+                <span className="font-bold text-emerald-700">Rs. {estimatedTolls.toLocaleString()}</span>
               </div>
               <div>
                 <span className="text-[10px] text-gray-400 font-bold block uppercase">Chauffeur Fare</span>
-                <span className="font-black text-gray-900">Rs. {currentRoute.baseFare.toLocaleString()}</span>
+                <span className="font-black text-gray-900">Rs. {estimatedFare.toLocaleString()}</span>
               </div>
             </div>
           </div>

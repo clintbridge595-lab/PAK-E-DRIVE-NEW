@@ -64,7 +64,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ isEmbedded = false }) => {
         <div className="flex justify-center -mt-5">
           <button
             onClick={handleCenterAction}
-            className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-[#4323DF] to-[#6347FD] text-white flex items-center justify-center shadow-[0_10px_25px_rgba(80,56,237,0.45)] hover:shadow-[0_14px_30px_rgba(80,56,237,0.6)] active:scale-95 transition-all cursor-pointer border-4 border-white"
+            className="w-13 h-13 rounded-2xl bg-[#3e4da5] text-white flex items-center justify-center shadow-[0_10px_25px_rgba(62,77,165,0.45)] hover:shadow-[0_14px_30px_rgba(62,77,165,0.6)] active:scale-95 transition-all cursor-pointer border-4 border-white"
             title="Book a Ride Now"
             aria-label="Book a Ride Now"
           >

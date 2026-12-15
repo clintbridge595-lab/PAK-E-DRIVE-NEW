@@ -62,6 +62,13 @@ export const BookingSuccessDialog: React.FC<BookingSuccessDialogProps> = ({
             <span>{booking.dateText} at {booking.timeText}</span>
             <span className="text-emerald-700 font-semibold">{booking.rentalDurationText}</span>
           </div>
+
+          {booking.promoCode && booking.discountAmount ? (
+            <div className="flex items-center justify-between text-[11px] text-emerald-700 font-bold pt-1 border-t border-gray-200">
+              <span>Holiday Promo ({booking.promoCode})</span>
+              <span>-Rs. {booking.discountAmount.toLocaleString()}</span>
+            </div>
+          ) : null}
         </div>
 
         {/* Chauffeur card */}

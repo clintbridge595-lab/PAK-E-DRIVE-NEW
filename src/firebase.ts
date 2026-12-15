@@ -1,7 +1,12 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   GoogleAuthProvider,
+  getRedirectResult,
+  signInWithCredential,
   signInWithPopup,
-  signOut
+  signInWithRedirect,
+  signOut,
+  UserCredential
 } from 'firebase/auth';
 import {
   doc,
@@ -26,8 +31,23 @@ import {
 } from 'firebase/analytics';
 import { getFunctions, Functions } from 'firebase/functions';
 import { app, auth, firestore, firebaseConfig } from './lib/firebase';
+import { API_BASE_URL, resolveApiUrl } from './lib/api';
 
-export { app, auth, firestore };
+interface NativeGoogleAuthPlugin {
+  signIn(options: { webClientId: string }): Promise<{
+    idToken: string;
+    email?: string;
+    displayName?: string;
+    photoUrl?: string;
+  }>;
+  signOut(options: { webClientId: string }): Promise<void>;
+  openCustomTabAuth(options: { url: string }): Promise<void>;
+  getAppSha1(): Promise<{ sha1: string; packageName: string }>;
+}
+
+const NativeGoogleAuth = registerPlugin<NativeGoogleAuthPlugin>('NativeGoogleAuth');
+
+export { app, auth, firestore, firebaseConfig };
 export const db = firestore;
 export const storage: FirebaseStorage = getStorage(app);
 export const functions: Functions = getFunctions(app);
@@ -182,10 +202,92 @@ export function clampString(val: string | undefined | null, maxLen: number, fall
   return s.slice(0, maxLen);
 }
 
-export async function signInWithGooglePopup() {
-  return signInWithPopup(auth, googleProvider);
+export function formatGoogleAuthError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err || 'Unable to sign in with Google.');
+  if (raw.startsWith('DEVELOPER_ERROR|')) {
+    const [, pkg, sha1] = raw.split('|');
+    return `Android Google Sign-In needs SHA-1 registration in Firebase Console (Project: ${firebaseConfig.projectId}, Package: ${pkg || 'com.pakedrive.official'}${sha1 ? `, SHA-1: ${sha1}` : ''}).`;
+  }
+  if (raw.includes('SIGN_IN_CANCELLED') || raw.includes('popup-closed-by-user') || raw.includes('cancelled')) {
+    return 'Google sign-in was cancelled before completing.';
+  }
+  if (raw.includes('popup-blocked')) {
+    return 'Popup blocked by browser. Redirecting to Google Sign-In...';
+  }
+  if (raw.includes('unauthorized-domain')) {
+    return `This domain (${typeof window !== 'undefined' ? window.location.hostname : 'current'}) is not authorized in Firebase Authentication settings.`;
+  }
+  if (raw.includes('network-request-failed') || raw.includes('NETWORK_ERROR')) {
+    return 'Network connection error during Google Sign-In. Please check your internet and try again.';
+  }
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: string };
+      if (parsed.error) return parsed.error;
+    } catch {}
+  }
+  return raw;
+}
+
+export async function signInWithGooglePopup(): Promise<UserCredential | null> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const nativeResult = await NativeGoogleAuth.signIn({
+        webClientId: firebaseConfig.oAuthClientId,
+      });
+      if (nativeResult?.idToken) {
+        const cred = GoogleAuthProvider.credential(nativeResult.idToken);
+        return await signInWithCredential(auth, cred);
+      }
+      throw new Error('Google account sign-in did not return a valid token.');
+    } catch (nativeErr) {
+      const msg = nativeErr instanceof Error ? nativeErr.message : String(nativeErr || '');
+      if (msg.startsWith('DEVELOPER_ERROR|') && API_BASE_URL) {
+        await NativeGoogleAuth.openCustomTabAuth({ url: resolveApiUrl('/mobile-auth') });
+        return null;
+      }
+      throw new Error(formatGoogleAuthError(nativeErr));
+    }
+  }
+
+  try {
+    return await signInWithPopup(auth, googleProvider);
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw new Error(formatGoogleAuthError(err));
+  }
+}
+
+export async function completeGoogleRedirectLogin(): Promise<UserCredential | null> {
+  try {
+    return await getRedirectResult(auth);
+  } catch {
+    return null;
+  }
+}
+
+export async function completeCustomTabTokenSignIn(callbackUrl: string): Promise<UserCredential | null> {
+  if (!callbackUrl.startsWith('com.pakedrive.official://auth')) {
+    return null;
+  }
+  const hashPart = callbackUrl.includes('#') ? callbackUrl.split('#')[1] : callbackUrl.split('?')[1] || '';
+  const params = new URLSearchParams(hashPart);
+  const idToken = params.get('idToken');
+  if (!idToken) return null;
+  const cred = GoogleAuthProvider.credential(idToken);
+  return signInWithCredential(auth, cred);
 }
 
 export async function signOutFirebase() {
+  if (Capacitor.isNativePlatform()) {
+    NativeGoogleAuth.signOut({ webClientId: firebaseConfig.oAuthClientId }).catch(() => {});
+  }
   return signOut(auth);
 }

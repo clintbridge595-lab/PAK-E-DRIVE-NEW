@@ -1,9 +1,17 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { formatGoogleAuthError } from '../firebase';
 import { X, ShieldCheck, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 
 interface AuthDialogProps {
   onDismiss: () => void;
+}
+
+function formatCnicInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 13);
+  if (digits.length <= 5) return digits;
+  if (digits.length <= 12) return `${digits.slice(0, 5)}-${digits.slice(5)}`;
+  return `${digits.slice(0, 5)}-${digits.slice(5, 12)}-${digits.slice(12)}`;
 }
 
 export const AuthDialog: React.FC<AuthDialogProps> = ({ onDismiss }) => {
@@ -26,7 +34,9 @@ export const AuthDialog: React.FC<AuthDialogProps> = ({ onDismiss }) => {
   const [email, setEmail] = useState(
     firebaseUser?.email || userProfile.email || 'mehdi.raza@pakedrive.pk'
   );
-  const [cnic, setCnic] = useState(userProfile.cnic || '42101-9876543-1');
+  const [cnic, setCnic] = useState(
+    userProfile.cnic ? formatCnicInput(userProfile.cnic) : ''
+  );
   const [googleLoading, setGoogleLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -41,14 +51,7 @@ export const AuthDialog: React.FC<AuthDialogProps> = ({ onDismiss }) => {
         onDismiss();
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to sign in with Google right now.';
-      if (msg.includes('popup-closed-by-user')) {
-        setAuthError('Google sign-in popup was closed before completing.');
-      } else if (msg.includes('popup-blocked')) {
-        setAuthError('Popup was blocked by your browser. Please allow popups and try again.');
-      } else {
-        setAuthError(msg);
-      }
+      setAuthError(formatGoogleAuthError(err));
     } finally {
       setGoogleLoading(false);
     }
@@ -56,10 +59,16 @@ export const AuthDialog: React.FC<AuthDialogProps> = ({ onDismiss }) => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const formattedCnic = formatCnicInput(cnic);
+    if (formattedCnic.replace(/\D/g, '').length !== 13) {
+      setAuthError('Please enter a valid 13-digit CNIC / NIC number (e.g. 42101-1234567-1).');
+      return;
+    }
+    setAuthError(null);
     if (isRegister) {
-      registerClient(name, phone, email, cnic);
+      registerClient(name, phone, email, formattedCnic);
     } else {
-      loginUser(name, phone, email, cnic);
+      loginUser(name, phone, email, formattedCnic);
     }
     onDismiss();
   };
@@ -174,8 +183,14 @@ export const AuthDialog: React.FC<AuthDialogProps> = ({ onDismiss }) => {
             <label className="text-gray-700 font-bold block mb-1">CNIC (13 Digits)</label>
             <input
               type="text"
+              inputMode="numeric"
+              maxLength={15}
               value={cnic ?? ''}
-              onChange={(e) => setCnic(e.target.value)}
+              onChange={(e) => {
+                setCnic(formatCnicInput(e.target.value));
+                if (authError) setAuthError(null);
+              }}
+              placeholder="42101-1234567-1"
               required
               className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#132238] font-mono"
             />

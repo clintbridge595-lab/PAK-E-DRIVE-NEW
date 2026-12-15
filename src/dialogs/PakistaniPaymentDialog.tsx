@@ -3,12 +3,7 @@ import { useApp } from '../context/AppContext';
 import { Car } from '../types';
 import {
   X,
-  CreditCard,
-  ShieldCheck,
   CheckCircle,
-  AlertCircle,
-  Building,
-  Smartphone,
   Lock
 } from 'lucide-react';
 
@@ -17,12 +12,23 @@ interface PakistaniPaymentDialogProps {
   onDismiss: () => void;
 }
 
+type GatewayId = 'JAZZCASH' | 'EASYPAISA' | 'PAYFAST' | 'ONE_LINK';
+
+function formatCardExpiryInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 4);
+  if (digits.length <= 2) return digits;
+  return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+}
+
 export const PakistaniPaymentDialog: React.FC<PakistaniPaymentDialogProps> = ({ car, onDismiss }) => {
   const { recordPaymentNotification } = useApp();
-  const [selectedGateway, setSelectedGateway] = useState<'JAZZCASH' | 'EASYPAISA' | 'PAYFAST' | 'ONE_LINK'>('JAZZCASH');
+  const [selectedGateway, setSelectedGateway] = useState<GatewayId>('JAZZCASH');
   const [mobileNumber, setMobileNumber] = useState('03152292493');
   const [cnicLast6, setCnicLast6] = useState('987654');
   const [cardNumber, setCardNumber] = useState('');
+  const [cardExpiry, setCardExpiry] = useState('');
+  const [cardCvv, setCardCvv] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentSuccess, setPaymentSuccess] = useState(false);
   const [txnId, setTxnId] = useState('');
@@ -34,6 +40,32 @@ export const PakistaniPaymentDialog: React.FC<PakistaniPaymentDialogProps> = ({ 
 
   const handlePay = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+
+    if (selectedGateway === 'JAZZCASH' || selectedGateway === 'EASYPAISA') {
+      if (mobileNumber.replace(/\D/g, '').length < 10) {
+        setFormError('Please enter a valid 11-digit Pakistani mobile wallet number.');
+        return;
+      }
+      if (cnicLast6.replace(/\D/g, '').length !== 6) {
+        setFormError('Please enter the exact last 6 digits of your CNIC.');
+        return;
+      }
+    } else if (selectedGateway === 'PAYFAST') {
+      if (cardNumber.replace(/\D/g, '').length < 13) {
+        setFormError('Please enter a valid card number.');
+        return;
+      }
+      if (!/^\d{2}\/\d{2}$/.test(cardExpiry)) {
+        setFormError('Please enter card expiry in MM/YY format.');
+        return;
+      }
+      if (cardCvv.replace(/\D/g, '').length < 3) {
+        setFormError('Please enter a valid 3 or 4 digit CVV.');
+        return;
+      }
+    }
+
     setIsProcessing(true);
     setTimeout(() => {
       const generatedTxn = `PKR-TXN-${Date.now().toString().slice(-6)}`;
@@ -114,16 +146,21 @@ export const PakistaniPaymentDialog: React.FC<PakistaniPaymentDialogProps> = ({ 
                 Select Pakistani Gateway
               </label>
               <div className="grid grid-cols-2 gap-2 text-xs">
-                {[
-                  { id: 'JAZZCASH', name: 'JazzCash Wallet' },
-                  { id: 'EASYPAISA', name: 'EasyPaisa Wallet' },
-                  { id: 'PAYFAST', name: 'Visa / Mastercard' },
-                  { id: 'ONE_LINK', name: '1Link Bank Transfer' }
-                ].map(gw => (
+                {(
+                  [
+                    { id: 'JAZZCASH', name: 'JazzCash Wallet' },
+                    { id: 'EASYPAISA', name: 'EasyPaisa Wallet' },
+                    { id: 'PAYFAST', name: 'Visa / Mastercard' },
+                    { id: 'ONE_LINK', name: '1Link Bank Transfer' }
+                  ] as { id: GatewayId; name: string }[]
+                ).map(gw => (
                   <button
                     key={gw.id}
                     type="button"
-                    onClick={() => setSelectedGateway(gw.id as any)}
+                    onClick={() => {
+                      setSelectedGateway(gw.id);
+                      setFormError(null);
+                    }}
                     className={`p-2.5 rounded-xl border text-left font-bold transition-colors ${
                       selectedGateway === gw.id
                         ? 'border-[#132238] bg-[#132238] text-white shadow-xs'
@@ -181,16 +218,23 @@ export const PakistaniPaymentDialog: React.FC<PakistaniPaymentDialogProps> = ({ 
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
+                    inputMode="numeric"
+                    value={cardExpiry}
+                    onChange={(e) => setCardExpiry(formatCardExpiryInput(e.target.value))}
                     placeholder="MM/YY"
+                    maxLength={5}
                     required
-                    className="p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs"
+                    className="p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#132238]"
                   />
                   <input
-                    type="text"
+                    type="password"
+                    inputMode="numeric"
+                    value={cardCvv}
+                    onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, '').slice(0, 4))}
                     placeholder="CVV"
                     maxLength={4}
                     required
-                    className="p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs"
+                    className="p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#132238]"
                   />
                 </div>
               </div>
@@ -201,6 +245,12 @@ export const PakistaniPaymentDialog: React.FC<PakistaniPaymentDialogProps> = ({ 
                 <p>Consumer No: <span className="font-mono font-bold">923152292493</span></p>
                 <p className="text-[10px] text-gray-500">Payable via HBL, Meezan, Bank Alfalah, UBL & all mobile apps.</p>
               </div>
+            )}
+
+            {formError && (
+              <p className="text-[11px] text-rose-600 font-semibold bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                {formError}
+              </p>
             )}
 
             <button

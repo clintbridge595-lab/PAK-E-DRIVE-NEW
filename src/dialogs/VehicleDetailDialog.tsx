@@ -274,7 +274,7 @@ export const VehicleDetailDialog: React.FC<VehicleDetailDialogProps> = ({
               onDismiss();
               onBookNow(car);
             }}
-            className="flex-1 py-3 px-3 rounded-xl bg-[#111827] hover:bg-black text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-xs"
+            className="flex-1 py-3 px-3 rounded-xl bg-[#7167d7] hover:bg-[#5f54c9] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer"
           >
             <span>Book This Vehicle</span>
           </button>

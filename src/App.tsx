@@ -29,6 +29,7 @@ import { BuildLogAnalyzerDialog } from './dialogs/BuildLogAnalyzerDialog';
 import { AuthDialog } from './dialogs/AuthDialog';
 import { PrivacyPolicyDialog } from './dialogs/PrivacyPolicyDialog';
 import { AboutAppDialog } from './dialogs/AboutAppDialog';
+import { FaqSupportDialog } from './dialogs/FaqSupportDialog';
 
 import { MessageCircle, Maximize2, Minimize2 } from 'lucide-react';
 import { AppSplashScreen } from './components/AppSplashScreen';
@@ -58,6 +59,8 @@ export const App: React.FC = () => {
     setShowLiveTracking,
     showNotifications,
     setShowNotifications,
+    showFaqSupport,
+    setShowFaqSupport,
     showBuildLogAnalyzer,
     setShowBuildLogAnalyzer,
     showPrivacyPolicy,
@@ -112,6 +115,8 @@ export const App: React.FC = () => {
         setShowAdminPanel(false);
       } else if (showNotifications) {
         setShowNotifications(false);
+      } else if (showFaqSupport) {
+        setShowFaqSupport(false);
       } else if (showCitySelector) {
         setShowCitySelector(false);
       } else if (showBuildLogAnalyzer) {
@@ -143,6 +148,7 @@ export const App: React.FC = () => {
     showVerificationDialog,
     showAdminPanel,
     showNotifications,
+    showFaqSupport,
     showCitySelector,
     showBuildLogAnalyzer,
     showPrivacyPolicy,
@@ -159,6 +165,7 @@ export const App: React.FC = () => {
     setShowVerificationDialog,
     setShowAdminPanel,
     setShowNotifications,
+    setShowFaqSupport,
     setShowCitySelector,
     setShowBuildLogAnalyzer,
     setShowPrivacyPolicy,
@@ -360,6 +367,12 @@ export const App: React.FC = () => {
       {showAboutApp && (
         <AboutAppDialog
           onDismiss={() => setShowAboutApp(false)}
+        />
+      )}
+
+      {showFaqSupport && (
+        <FaqSupportDialog
+          onDismiss={() => setShowFaqSupport(false)}
         />
       )}
     </>

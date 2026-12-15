@@ -68,6 +68,8 @@ export interface Booking {
   createdAt: number;
   advancePaid?: number;
   paymentGateway?: string;
+  promoCode?: string;
+  discountAmount?: number;
 }
 
 export interface UserProfile {
