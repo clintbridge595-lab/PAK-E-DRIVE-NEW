@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { getLockedVehicleRate, isValidCardLuhn, isValidPakistaniPhone } from '../utils/security';
 import { Car } from '../types';
 import {
   X,
   CheckCircle,
-  Lock
+  Lock,
+  ShieldCheck
 } from 'lucide-react';
 
 interface PakistaniPaymentDialogProps {
@@ -21,10 +23,10 @@ function formatCardExpiryInput(raw: string): string {
 }
 
 export const PakistaniPaymentDialog: React.FC<PakistaniPaymentDialogProps> = ({ car, onDismiss }) => {
-  const { recordPaymentNotification } = useApp();
+  const { recordPaymentNotification, userProfile } = useApp();
   const [selectedGateway, setSelectedGateway] = useState<GatewayId>('JAZZCASH');
-  const [mobileNumber, setMobileNumber] = useState('03152292493');
-  const [cnicLast6, setCnicLast6] = useState('987654');
+  const [mobileNumber, setMobileNumber] = useState(userProfile.phone || '');
+  const [cnicLast6, setCnicLast6] = useState('');
   const [cardNumber, setCardNumber] = useState('');
   const [cardExpiry, setCardExpiry] = useState('');
   const [cardCvv, setCardCvv] = useState('');
@@ -33,7 +35,8 @@ export const PakistaniPaymentDialog: React.FC<PakistaniPaymentDialogProps> = ({ 
   const [paymentSuccess, setPaymentSuccess] = useState(false);
   const [txnId, setTxnId] = useState('');
 
-  const fare = car.tenHourRate || car.dailyRate;
+  const lockedRate = getLockedVehicleRate(car);
+  const fare = lockedRate.tenHourRate || lockedRate.dailyRate;
   const advanceToken = Math.round(fare * 0.25);
   const securityDepositEscrow = 10000;
   const totalPayable = advanceToken + securityDepositEscrow;
@@ -43,8 +46,8 @@ export const PakistaniPaymentDialog: React.FC<PakistaniPaymentDialogProps> = ({ 
     setFormError(null);
 
     if (selectedGateway === 'JAZZCASH' || selectedGateway === 'EASYPAISA') {
-      if (mobileNumber.replace(/\D/g, '').length < 10) {
-        setFormError('Please enter a valid 11-digit Pakistani mobile wallet number.');
+      if (!isValidPakistaniPhone(mobileNumber)) {
+        setFormError('Please enter a valid 11-digit Pakistani mobile wallet number (e.g. 03001234567).');
         return;
       }
       if (cnicLast6.replace(/\D/g, '').length !== 6) {
@@ -52,12 +55,12 @@ export const PakistaniPaymentDialog: React.FC<PakistaniPaymentDialogProps> = ({ 
         return;
       }
     } else if (selectedGateway === 'PAYFAST') {
-      if (cardNumber.replace(/\D/g, '').length < 13) {
-        setFormError('Please enter a valid card number.');
+      if (!isValidCardLuhn(cardNumber)) {
+        setFormError('Please enter a valid Visa or Mastercard number.');
         return;
       }
-      if (!/^\d{2}\/\d{2}$/.test(cardExpiry)) {
-        setFormError('Please enter card expiry in MM/YY format.');
+      if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(cardExpiry)) {
+        setFormError('Please enter card expiry in valid MM/YY format.');
         return;
       }
       if (cardCvv.replace(/\D/g, '').length < 3) {
@@ -70,6 +73,11 @@ export const PakistaniPaymentDialog: React.FC<PakistaniPaymentDialogProps> = ({ 
     setTimeout(() => {
       const generatedTxn = `PKR-TXN-${Date.now().toString().slice(-6)}`;
       setTxnId(generatedTxn);
+      // Immediately wipe sensitive card & CNIC inputs from React memory
+      setCardNumber('');
+      setCardExpiry('');
+      setCardCvv('');
+      setCnicLast6('');
       recordPaymentNotification(car.name, totalPayable, selectedGateway, generatedTxn);
       setIsProcessing(false);
       setPaymentSuccess(true);
@@ -85,11 +93,12 @@ export const PakistaniPaymentDialog: React.FC<PakistaniPaymentDialogProps> = ({ 
             <h3 className="text-base font-bold text-gray-900 leading-tight">
               Secure Advance & Escrow Payment
             </h3>
-            <p className="text-xs text-gray-500">
-              Official Pakistani Payment Gateways (SBP Regulated)
+            <p className="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>Encrypted Session • Official Pakistani Gateways</span>
             </p>
           </div>
-          <button onClick={onDismiss} className="p-1 rounded-full text-gray-400 hover:text-gray-700">
+          <button onClick={onDismiss} className="p-1 rounded-full text-gray-400 hover:text-gray-700 cursor-pointer">
             <X className="w-5 h-5" />
           </button>
         </div>

@@ -1,24 +1,23 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Booking } from '../types';
+import { maskCnic, generateBookingOtp } from '../utils/security';
 import {
   Ticket,
   Calendar,
   Clock,
-  MapPin,
   Phone,
   MessageCircle,
   Navigation,
   CheckCircle,
-  AlertCircle,
   XCircle,
   Car,
-  Star,
-  ChevronRight
+  KeyRound,
+  ShieldCheck
 } from 'lucide-react';
 
 export const BookingsScreen: React.FC = () => {
-  const { bookings, cancelBooking, setActiveTab, setShowLiveTracking } = useApp();
+  const { bookings, cancelBooking, setActiveTab, setShowLiveTracking, setConfirmedBooking } = useApp();
   const [selectedSubTab, setSelectedSubTab] = useState<0 | 1>(0); // 0: Active, 1: Past/Cancelled
   const [confirmingCancelId, setConfirmingCancelId] = useState<string | null>(null);
 
@@ -248,40 +247,71 @@ export const BookingsScreen: React.FC = () => {
                 </div>
               </div>
 
+              {/* Security PIN & Masked CNIC Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-indigo-50/80 border border-indigo-200/80 text-[11px]">
+                <div className="flex items-center gap-1.5 text-indigo-950 font-bold">
+                  <KeyRound className="w-3.5 h-3.5 text-[#5038ED]" />
+                  <span>Pickup PIN:</span>
+                  <span className="font-mono tracking-widest bg-white border border-indigo-200 px-1.5 py-0.5 rounded-md text-[#132238] font-black">
+                    {booking.pickupOtp || generateBookingOtp(booking.id, booking.createdAt || Date.now())}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 text-emerald-800 font-semibold">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <span className="font-mono text-[10px]">
+                    {booking.securityHash || maskCnic(booking.customerCnic)}
+                  </span>
+                </div>
+              </div>
+
               {/* Action Buttons */}
-              <div className="flex items-center justify-between pt-1 text-xs">
+              <div className="flex items-center justify-between gap-2 pt-1 text-xs flex-wrap">
                 {booking.status !== 'Cancelled' && booking.status !== 'Completed' ? (
                   <>
-                    <button
-                      onClick={() => setShowLiveTracking(true)}
-                      className="flex items-center gap-1.5 text-blue-700 font-bold hover:underline"
-                    >
-                      <Navigation className="w-3.5 h-3.5" />
-                      Track Live Ride
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmedBooking(booking)}
+                        className="flex items-center gap-1 text-[#5038ED] font-bold hover:underline cursor-pointer"
+                      >
+                        <Ticket className="w-3.5 h-3.5" />
+                        Boarding Pass
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowLiveTracking(true)}
+                        className="flex items-center gap-1 text-blue-700 font-bold hover:underline cursor-pointer"
+                      >
+                        <Navigation className="w-3.5 h-3.5" />
+                        Track Live
+                      </button>
+                    </div>
 
                     {confirmingCancelId === booking.id ? (
                       <div className="flex items-center gap-2">
                         <button
+                          type="button"
                           onClick={() => setConfirmingCancelId(null)}
-                          className="px-2.5 py-1 rounded-lg bg-gray-100 text-gray-700 font-semibold"
+                          className="px-2.5 py-1 rounded-lg bg-gray-100 text-gray-700 font-semibold cursor-pointer"
                         >
                           Keep
                         </button>
                         <button
+                          type="button"
                           onClick={() => {
                             cancelBooking(booking.id);
                             setConfirmingCancelId(null);
                           }}
-                          className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold"
+                          className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold cursor-pointer"
                         >
                           Confirm Cancel
                         </button>
                       </div>
                     ) : (
                       <button
+                        type="button"
                         onClick={() => setConfirmingCancelId(booking.id)}
-                        className="text-rose-600 font-semibold hover:underline"
+                        className="text-rose-600 font-semibold hover:underline cursor-pointer"
                       >
                         Cancel Ride
                       </button>

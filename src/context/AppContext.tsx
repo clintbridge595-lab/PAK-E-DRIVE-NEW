@@ -783,8 +783,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               createdAt: Number(data.clientCreatedAtMs || Date.now()),
               advancePaid: data.advancePaid !== undefined ? Number(data.advancePaid) : undefined,
               paymentGateway,
-              promoCode,
-              discountAmount
+              promoCode: typeof data.promoCode === 'string' && data.promoCode ? data.promoCode : promoCode,
+              discountAmount:
+                data.discountAmount !== undefined && Number(data.discountAmount) > 0
+                  ? Number(data.discountAmount)
+                  : discountAmount,
+              pickupOtp: typeof data.pickupOtp === 'string' && data.pickupOtp ? data.pickupOtp : undefined,
+              securityHash: typeof data.securityHash === 'string' && data.securityHash ? data.securityHash : undefined,
+              specialNote: typeof data.specialNote === 'string' && data.specialNote ? data.specialNote : undefined
             };
           })
           .sort((a, b) => b.createdAt - a.createdAt);
@@ -1578,7 +1584,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const q = userText.toLowerCase();
       if (q.includes('rate') || q.includes('price') || q.includes('cost') || q.includes('kiraya')) {
         botReplyText =
-          'Here are our verified 10-hour chauffeur rates:\n• Suzuki Alto VXR: Rs. 4,000 / 10h\n• Toyota Corolla Altis Grande: Rs. 6,000 / 10h\n• Honda BR-V 7-Seater: Rs. 7,000 / 10h\n• Hilux Revo / Karvaan Plus: Rs. 10,000 / 10h\n• Honda Civic RS Turbo: Rs. 12,000 / 10h\n• Changan Oshan X7 / Land Cruiser V8: Rs. 14,000 / 10h\n• Toyota Fortuner / HiAce 224: Rs. 16,000 / 10h\n• Toyota Prado TX: Rs. 18,000 / 10h\n• Audi A6 Wedding VIP: Rs. 25,000 / 10h.';
+          'Here are our verified 10-hour chauffeur rates:\n• Suzuki Alto VXR: Rs. 4,000 / 10h\n• Toyota Corolla Altis Grande / Karvaan Plus: Rs. 6,000 / 10h\n• Honda BR-V 7-Seater: Rs. 7,000 / 10h\n• Toyota Hilux Revo Dala: Rs. 10,000 / 10h\n• Honda Civic RS Turbo: Rs. 12,000 / 10h\n• Changan Oshan X7: Rs. 14,000 / 10h\n• Toyota Fortuner / HiAce 224: Rs. 16,000 / 10h\n• Toyota Prado TX: Rs. 18,000 / 10h\n• Land Cruiser V8 / Audi A6 Wedding VIP: Rs. 25,000 / 10h.';
       } else if (q.includes('chauffeur') || q.includes('driver') || q.includes('night') || q.includes('food')) {
         botReplyText =
           'Chauffeur Policy:\n• All rides come with verified, background-checked commercial drivers.\n• In-city driving: Chauffeur food is complimentary; no extra night charge up to 10 hours.\n• Intercity outstation overnight: Driver stay allowance is standard Rs. 2,500/night.';

@@ -1,11 +1,94 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 const GEMINI_USER_AGENT = 'aistudio-build';
+const BOOKING_SIGNING_KEY = process.env.BOOKING_SIGNING_SECRET || crypto.randomBytes(32).toString('hex');
+
+interface RateLimitEntry {
+  timestamps: number[];
+}
+
+const rateLimitStore = new Map<string, RateLimitEntry>();
+
+function createRateLimiter(bucket: string, maxRequests: number, windowMs: number) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const clientIp =
+      (typeof req.ip === 'string' && req.ip) ||
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim()
+        : 'unknown');
+    const key = `${bucket}:${clientIp}`;
+    const now = Date.now();
+    const cutoff = now - windowMs;
+    const entry = rateLimitStore.get(key) || { timestamps: [] };
+    entry.timestamps = entry.timestamps.filter((ts) => ts > cutoff);
+
+    if (entry.timestamps.length >= maxRequests) {
+      res.setHeader('Retry-After', String(Math.ceil(windowMs / 1000)));
+      res.status(429).json({
+        error: 'Too many requests. Please wait a moment before trying again.',
+      });
+      return;
+    }
+
+    entry.timestamps.push(now);
+    rateLimitStore.set(key, entry);
+
+    // Keep store bounded
+    if (rateLimitStore.size > 5000) {
+      for (const [k, v] of rateLimitStore.entries()) {
+        if (v.timestamps.every((ts) => ts <= cutoff)) {
+          rateLimitStore.delete(k);
+        }
+      }
+    }
+    next();
+  };
+}
+
+function loadLockedFleetRates(): Map<string, { dailyRate: number; tenHourRate: number }> {
+  const rates = new Map<string, { dailyRate: number; tenHourRate: number }>();
+  try {
+    const mockPath = path.resolve(process.cwd(), 'src/data/mockData.ts');
+    const content = fs.readFileSync(mockPath, 'utf-8');
+    const fleetBlockMatch = content.match(/export const INITIAL_FLEET[\s\S]*?\n\];/);
+    const fleetBlock = fleetBlockMatch ? fleetBlockMatch[0] : content;
+    const entryRegex = /id:\s*["']([^"']+)["'][\s\S]*?dailyRate:\s*(\d+)[\s\S]*?tenHourRate:\s*(\d+)/g;
+    let m: RegExpExecArray | null;
+    while ((m = entryRegex.exec(fleetBlock)) !== null) {
+      rates.set(m[1], {
+        dailyRate: Number(m[2]),
+        tenHourRate: Number(m[3]),
+      });
+    }
+  } catch {
+    // Graceful empty fallback; client validates against locked fleet table
+  }
+  return rates;
+}
+
+const LOCKED_FLEET_RATES = loadLockedFleetRates();
+
+const SERVER_PROMOS: Record<
+  string,
+  { discountType: 'percent' | 'flat'; discountValue: number; maxDiscount?: number; minSubtotal?: number }
+> = {
+  EID20: { discountType: 'percent', discountValue: 20, maxDiscount: 8000 },
+  PAKDAY14: { discountType: 'percent', discountValue: 14, maxDiscount: 5000 },
+  RAMZAN15: { discountType: 'percent', discountValue: 15, maxDiscount: 4500 },
+  WINTER10: { discountType: 'percent', discountValue: 10, maxDiscount: 4000 },
+  WAPSI500: { discountType: 'flat', discountValue: 500, minSubtotal: 4000 },
+};
+
+function isValidImageDataUrl(raw: string): boolean {
+  if (!raw || raw.length > 4_500_000) return false;
+  return /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(raw);
+}
 
 function loadFirebaseClientConfig(): Record<string, string> {
   try {
@@ -44,16 +127,30 @@ function getAllowedOrigin(origin: string | undefined): string | null {
 }
 
 function toInlinePart(dataUrl: string) {
-  const match = /^data:([^;]+);base64,(.+)$/.exec(dataUrl);
+  const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/.exec(dataUrl);
   if (match) {
-    return { inlineData: { mimeType: match[1], data: match[2] } };
+    return { inlineData: { mimeType: match[1] === 'image/jpg' ? 'image/jpeg' : match[1], data: match[2] } };
   }
   return { inlineData: { mimeType: 'image/jpeg', data: dataUrl } };
 }
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  // Baseline security headers (iframe-compatible: intentionally omits X-Frame-Options)
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=()');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+    if (IS_PROD) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
 
   // Scoped CORS for Capacitor Android APK & trusted web origins
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -63,7 +160,7 @@ async function startServer() {
       res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
     }
     if (req.method === 'OPTIONS') {
       res.status(204).end();
@@ -93,7 +190,106 @@ async function startServer() {
     res.json({ ok: true, service: 'pak-e-drive-api' });
   });
 
-  app.post('/api/chat', async (req: Request, res: Response) => {
+  // Server-side fare verification & HMAC-SHA256 tamper-evident booking receipt signing
+  app.post('/api/booking-verify', createRateLimiter('booking-verify', 25, 60_000), (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const bookingId = typeof body.bookingId === 'string' ? body.bookingId.trim().slice(0, 64) : '';
+      const carId = typeof body.carId === 'string' ? body.carId.trim().slice(0, 80) : '';
+      const tripType = typeof body.tripType === 'string' ? body.tripType.trim().slice(0, 60) : 'Local City (10 Hours)';
+      const durationDaysRaw = Number(body.durationDays);
+      const durationDays = Number.isFinite(durationDaysRaw)
+        ? Math.min(30, Math.max(1, Math.floor(durationDaysRaw)))
+        : 1;
+      const clientRateRaw = Number(body.clientRate);
+      const promoCode = typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase().slice(0, 32) : '';
+      const pickupCity = typeof body.pickupCity === 'string' ? body.pickupCity.trim().slice(0, 60) : '';
+      const dropCity = typeof body.dropCity === 'string' ? body.dropCity.trim().slice(0, 60) : '';
+      const dateText = typeof body.dateText === 'string' ? body.dateText.trim().slice(0, 40) : '';
+      const timeText = typeof body.timeText === 'string' ? body.timeText.trim().slice(0, 30) : '';
+
+      if (!/^[a-zA-Z0-9_-]{3,64}$/.test(bookingId) || !carId) {
+        res.status(400).json({ error: 'Valid booking reference and vehicle ID are required.' });
+        return;
+      }
+
+      const lockedRates = LOCKED_FLEET_RATES.get(carId);
+      const isTenHour = tripType.includes('10 Hours');
+      let authoritativeRate = 0;
+
+      if (lockedRates) {
+        authoritativeRate = isTenHour
+          ? lockedRates.tenHourRate || lockedRates.dailyRate
+          : lockedRates.dailyRate;
+      } else if (Number.isFinite(clientRateRaw) && clientRateRaw >= 1000 && clientRateRaw <= 1_000_000) {
+        // Partner vehicle rate bounds check
+        authoritativeRate = Math.round(clientRateRaw);
+      } else {
+        res.status(400).json({ error: 'Invalid vehicle rate.' });
+        return;
+      }
+
+      const subtotal = authoritativeRate * durationDays;
+      let discountAmount = 0;
+      let appliedPromoCode: string | null = null;
+
+      if (promoCode && Object.prototype.hasOwnProperty.call(SERVER_PROMOS, promoCode)) {
+        const promo = SERVER_PROMOS[promoCode];
+        if (!promo.minSubtotal || subtotal >= promo.minSubtotal) {
+          discountAmount =
+            promo.discountType === 'percent'
+              ? Math.round((subtotal * promo.discountValue) / 100)
+              : promo.discountValue;
+          if (promo.maxDiscount) {
+            discountAmount = Math.min(discountAmount, promo.maxDiscount);
+          }
+          discountAmount = Math.max(0, Math.min(subtotal, discountAmount));
+          appliedPromoCode = promoCode;
+        }
+      }
+
+      const verifiedTotal = Math.max(0, subtotal - discountAmount);
+      const advanceAmount = Math.round(verifiedTotal * 0.25);
+
+      const canonical = [
+        bookingId,
+        carId,
+        String(verifiedTotal),
+        appliedPromoCode || 'NONE',
+        pickupCity,
+        dropCity,
+        dateText,
+        timeText,
+      ].join('|');
+
+      const hmacHex = crypto
+        .createHmac('sha256', BOOKING_SIGNING_KEY)
+        .update(canonical)
+        .digest('hex')
+        .toUpperCase();
+
+      const otpSeed = parseInt(hmacHex.slice(0, 8), 16);
+      const pickupOtp = String((otpSeed % 9000) + 1000);
+      const securityHash = `PED-${hmacHex.slice(0, 4)}-${hmacHex.slice(4, 8)}`;
+
+      res.json({
+        verified: true,
+        rateLocked: Boolean(lockedRates),
+        unitRate: authoritativeRate,
+        subtotal,
+        discountAmount,
+        promoCode: appliedPromoCode,
+        totalEstimatedPrice: verifiedTotal,
+        advanceAmount,
+        pickupOtp,
+        securityHash,
+      });
+    } catch {
+      res.status(500).json({ error: 'Unable to verify booking fare.' });
+    }
+  });
+
+  app.post('/api/chat', createRateLimiter('chat', 30, 60_000), async (req: Request, res: Response) => {
     try {
       const messageRaw = req.body?.message;
       const message = typeof messageRaw === 'string' ? messageRaw.trim().slice(0, 2000) : '';
@@ -120,10 +316,10 @@ Our verified client rates:
 - Toyota Corolla Altis Grande 1.6: Rs. 6,000 / 10h (Karachi Local Duty)
 - Honda BR-V 7-Seater: Rs. 7,000 / 10h
 - Toyota Hilux Revo Dala: Rs. 10,000 / 10h
-- Changan Karvaan Plus: Rs. 10,000 / 10h
+- Changan Karvaan Plus: Rs. 6,000 / 10h
 - Honda Civic RS Turbo: Rs. 12,000 / 10h
 - Changan Oshan X7 FutureSense: Rs. 14,000 / 10h
-- Toyota Land Cruiser V8 ZX: Rs. 14,000 / 10h
+- Toyota Land Cruiser V8 ZX: Rs. 25,000 / 10h
 - Toyota Fortuner Legender: Rs. 16,000 / 10h
 - Toyota HiAce 224 Grand Cabin (14 Seats): Rs. 16,000 / 10h
 - Toyota Prado TX: Rs. 18,000 / 10h
@@ -152,7 +348,7 @@ Always be polite, courteous in Pakistani hospitality tone, and mention our 24/7 
     }
   });
 
-  app.post('/api/verify-driver-documents', async (req: Request, res: Response) => {
+  app.post('/api/verify-driver-documents', createRateLimiter('verify-docs', 8, 60_000), async (req: Request, res: Response) => {
     try {
       const payload = (req.body || {}) as Record<string, unknown>;
       const fullName = typeof payload.fullName === 'string' ? payload.fullName.trim().slice(0, 100) : '';
@@ -179,6 +375,19 @@ Always be polite, courteous in Pakistani hospitality tone, and mention our 24/7 
       ) {
         res.status(400).json({
           error: 'All 5 photos (CNIC Front/Back, License Front/Back, and Live Selfie) are required.',
+        });
+        return;
+      }
+
+      if (
+        !isValidImageDataUrl(cnicFrontBase64) ||
+        !isValidImageDataUrl(cnicBackBase64) ||
+        !isValidImageDataUrl(licenseFrontBase64) ||
+        !isValidImageDataUrl(licenseBackBase64) ||
+        !isValidImageDataUrl(selfieBase64)
+      ) {
+        res.status(400).json({
+          error: 'Invalid photo format or size. Please upload valid JPEG, PNG, or WebP images.',
         });
         return;
       }
@@ -284,12 +493,11 @@ Evaluate carefully and return structured JSON:
       res.json(parsed);
     } catch (err) {
       console.error('Driver verification Vision error:', err);
-      const msg = err instanceof Error ? err.message : 'Document verification service failed.';
-      res.status(500).json({ error: msg });
+      res.status(500).json({ error: 'Document verification service is temporarily unavailable. Please try again.' });
     }
   });
 
-  app.post('/api/analyze-build-log', async (req: Request, res: Response) => {
+  app.post('/api/analyze-build-log', createRateLimiter('build-log', 15, 60_000), async (req: Request, res: Response) => {
     try {
       const rawLog = req.body?.logSnippet;
       const logSnippet = typeof rawLog === 'string' ? rawLog.slice(0, 15000) : '';
@@ -404,6 +612,7 @@ ${logSnippet}`;
     }).replace(/</g, '\\u003c');
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
     res.send(`<!doctype html>
 <html lang="en">
 <head>

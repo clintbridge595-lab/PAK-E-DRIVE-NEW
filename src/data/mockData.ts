@@ -194,9 +194,9 @@ export const INITIAL_FLEET: Car[] = [
     variant: "ZX V8 4.6L Executive",
     make: "Toyota",
     category: "SUV",
-    dailyRate: 14000,
-    tenHourRate: 14000,
-    priceDisplay: "Rs. 14,000 / 10h",
+    dailyRate: 25000,
+    tenHourRate: 25000,
+    priceDisplay: "Rs. 25,000 / 10h",
     rateType: "/ 10h",
     routeSnippet: "Islamabad • Peshawar VIP Protocol",
     fromCity: "Islamabad",
@@ -211,7 +211,7 @@ export const INITIAL_FLEET: Car[] = [
     reviewCount: 37,
     isFeatured: true,
     features: ["Presidency Protocol Standard", "Active Height Control", "Executive Sunroof", "Senior Chauffeur"],
-    description: "Presidency & VIP Protocol Toyota Land Cruiser V8. Client rate Rs. 14,000/= for 10 hours with verified chauffeur."
+    description: "Presidency & VIP Protocol Toyota Land Cruiser V8. Client rate Rs. 25,000/= for 10 hours with verified chauffeur."
   },
 
   // 7. Honda BR-V 7-Seater (Client Rate: 10 Hours Rs. 7,000/=)
@@ -275,9 +275,9 @@ export const INITIAL_FLEET: Car[] = [
     variant: "Plus Dual AC 7-Seat",
     make: "Changan",
     category: "Van",
-    dailyRate: 10000,
-    tenHourRate: 10000,
-    priceDisplay: "Rs. 10,000 / 10h",
+    dailyRate: 6000,
+    tenHourRate: 6000,
+    priceDisplay: "Rs. 6,000 / 10h",
     rateType: "/ 10h",
     routeSnippet: "Pindi to Lahore 20k / Karachi 80k",
     fromCity: "Rawalpindi",

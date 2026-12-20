@@ -229,6 +229,25 @@
           "type": "string",
           "maxLength": 60
         },
+        "promoCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "discountAmount": {
+          "type": "number"
+        },
+        "pickupOtp": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "securityHash": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "specialNote": {
+          "type": "string",
+          "maxLength": 240
+        },
         "clientCreatedAtMs": {
           "type": "number"
         },

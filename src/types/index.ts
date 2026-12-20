@@ -70,6 +70,9 @@ export interface Booking {
   paymentGateway?: string;
   promoCode?: string;
   discountAmount?: number;
+  pickupOtp?: string;
+  securityHash?: string;
+  specialNote?: string;
 }
 
 export interface UserProfile {

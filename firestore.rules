@@ -46,6 +46,15 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
+    function isSafeImageRef(url) {
+      return url is string && (
+        url.matches('^https://.*') ||
+        url.matches('^http://.*') ||
+        url.matches('^/[^/].*') ||
+        url.matches('^data:image/(jpeg|jpg|png|webp);base64,.*')
+      );
+    }
+
     // -------------------------------------------------------------------------
     // Entity Validation Blueprints (Synchronized with firebase-blueprint.json)
     // -------------------------------------------------------------------------
@@ -100,7 +109,8 @@ service cloud.firestore {
           'dateText', 'timeText', 'rentalDurationText', 'withDriver',
           'totalEstimatedPrice', 'customerName', 'customerPhone', 'customerCnic',
           'status', 'driverName', 'driverPhone', 'vehiclePlateNumber',
-          'advancePaid', 'paymentGateway', 'clientCreatedAtMs', 'createdAt', 'updatedAt'
+          'advancePaid', 'paymentGateway', 'promoCode', 'discountAmount',
+          'pickupOtp', 'securityHash', 'specialNote', 'clientCreatedAtMs', 'createdAt', 'updatedAt'
         ])
         && data.id == bookingId
         && isValidId(data.id)
@@ -108,7 +118,7 @@ service cloud.firestore {
         && isBoundedString(data.carId, 1, 80)
         && isBoundedString(data.carName, 1, 120)
         && isBoundedString(data.carCategory, 1, 40)
-        && isBoundedString(data.carImageUrl, 0, 300)
+        && (data.carImageUrl == '' || (isBoundedString(data.carImageUrl, 1, 300) && isSafeImageRef(data.carImageUrl)))
         && isBoundedString(data.tripType, 1, 60)
         && isBoundedString(data.pickupCity, 1, 60)
         && isBoundedString(data.pickupAddress, 1, 240)
@@ -118,16 +128,21 @@ service cloud.firestore {
         && isBoundedString(data.timeText, 1, 30)
         && isBoundedString(data.rentalDurationText, 1, 80)
         && data.withDriver is bool
-        && data.totalEstimatedPrice is number && data.totalEstimatedPrice >= 0
+        && data.totalEstimatedPrice is number && data.totalEstimatedPrice >= 500 && data.totalEstimatedPrice <= 10000000
         && isBoundedString(data.customerName, 1, 100)
         && isBoundedString(data.customerPhone, 1, 30)
-        && isBoundedString(data.customerCnic, 1, 25)
+        && data.customerCnic is string && data.customerCnic.matches('^\\d{5}-\\d{7}-\\d$')
         && data.status in ['Requested', 'Confirmed', 'Driver Assigned', 'On the Way', 'Completed', 'Cancelled']
         && isBoundedString(data.driverName, 1, 100)
         && isBoundedString(data.driverPhone, 1, 30)
         && isBoundedString(data.vehiclePlateNumber, 1, 30)
-        && (!('advancePaid' in data) || (data.advancePaid is number && data.advancePaid >= 0))
+        && (!('advancePaid' in data) || (data.advancePaid is number && data.advancePaid >= 0 && data.advancePaid <= data.totalEstimatedPrice))
         && (!('paymentGateway' in data) || isBoundedString(data.paymentGateway, 0, 60))
+        && (!('promoCode' in data) || isBoundedString(data.promoCode, 0, 32))
+        && (!('discountAmount' in data) || (data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 50000))
+        && (!('pickupOtp' in data) || (data.pickupOtp is string && data.pickupOtp.matches('^\\d{4,8}$')))
+        && (!('securityHash' in data) || isBoundedString(data.securityHash, 0, 40))
+        && (!('specialNote' in data) || isBoundedString(data.specialNote, 0, 240))
         && data.clientCreatedAtMs is number && data.clientCreatedAtMs > 0
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -165,6 +180,7 @@ service cloud.firestore {
         && isBoundedString(data.fromCity, 1, 60)
         && isBoundedString(data.toCity, 1, 60)
         && isBoundedString(data.imageUrl, 1, 300)
+        && isSafeImageRef(data.imageUrl)
         && isBoundedString(data.engineSpec, 1, 80)
         && data.seats is number && data.seats >= 1 && data.seats <= 50
         && isBoundedString(data.transmission, 1, 40)
@@ -255,11 +271,11 @@ service cloud.firestore {
         && isBoundedString(data.cnicExpiryDate, 1, 30)
         && isBoundedString(data.licenseNumber, 1, 50)
         && isBoundedString(data.licenseExpiryDate, 1, 30)
-        && isBoundedString(data.cnicFrontUrl, 1, 150000)
-        && isBoundedString(data.cnicBackUrl, 1, 150000)
-        && isBoundedString(data.licenseFrontUrl, 1, 150000)
-        && isBoundedString(data.licenseBackUrl, 1, 150000)
-        && isBoundedString(data.selfieUrl, 1, 150000)
+        && isBoundedString(data.cnicFrontUrl, 1, 150000) && isSafeImageRef(data.cnicFrontUrl)
+        && isBoundedString(data.cnicBackUrl, 1, 150000) && isSafeImageRef(data.cnicBackUrl)
+        && isBoundedString(data.licenseFrontUrl, 1, 150000) && isSafeImageRef(data.licenseFrontUrl)
+        && isBoundedString(data.licenseBackUrl, 1, 150000) && isSafeImageRef(data.licenseBackUrl)
+        && isBoundedString(data.selfieUrl, 1, 150000) && isSafeImageRef(data.selfieUrl)
         && data.aiIsClear is bool
         && data.aiIsValid is bool
         && data.aiIsNotExpired is bool
@@ -304,6 +320,14 @@ service cloud.firestore {
         && isValidId(userId)
         && isValidUserProfile(incoming(), userId)
         && isOwner(userId)
+        && (
+          isAdmin() || (
+            incoming().isNadraVerified == false
+            && incoming().isLicenseVerified == false
+            && incoming().nadraVerificationStatus in ['UNVERIFIED', 'PENDING_ADMIN_APPROVAL', 'PENDING_ADMIN_VERIFICATION']
+            && incoming().totalTrips == 0
+          )
+        )
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -323,6 +347,15 @@ service cloud.firestore {
               'totalTrips', 'isDriverPartner', 'driverLicenseNumber', 'driverLicenseExpiry',
               'isLicenseVerified', 'licenseIssuingAuthority', 'updatedAt'
             ])
+            // Non-admin users can never self-approve identity or license verification
+            && (incoming().isNadraVerified == existing().isNadraVerified || incoming().isNadraVerified == false)
+            && (incoming().isLicenseVerified == existing().isLicenseVerified || incoming().isLicenseVerified == false)
+            && (
+              incoming().nadraVerificationStatus == existing().nadraVerificationStatus ||
+              incoming().nadraVerificationStatus in ['UNVERIFIED', 'VERIFYING', 'PENDING_ADMIN_APPROVAL', 'PENDING_ADMIN_VERIFICATION']
+            )
+            // Prevent arbitrary trip-count spoofing (allow keeping same or +1 on booking)
+            && (incoming().totalTrips == existing().totalTrips || incoming().totalTrips == existing().totalTrips + 1)
           )
         );
 
