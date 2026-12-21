@@ -178,6 +178,12 @@ public class NativeGoogleAuthPlugin extends Plugin {
             call.reject("Missing auth URL.");
             return;
         }
+        String trimmedUrl = url.trim();
+        Uri parsedUri = Uri.parse(trimmedUrl);
+        if (!"https".equalsIgnoreCase(parsedUri.getScheme())) {
+            call.reject("Only HTTPS authentication URLs are permitted.");
+            return;
+        }
         Activity activity = getActivity();
         if (activity == null) {
             call.reject("Activity unavailable.");
@@ -186,7 +192,7 @@ public class NativeGoogleAuthPlugin extends Plugin {
         CustomTabsIntent customTabsIntent = new CustomTabsIntent.Builder()
             .setShowTitle(true)
             .build();
-        customTabsIntent.launchUrl(activity, Uri.parse(url.trim()));
+        customTabsIntent.launchUrl(activity, parsedUri);
         call.resolve();
     }
 }

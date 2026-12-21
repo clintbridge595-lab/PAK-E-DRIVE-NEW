@@ -9,7 +9,7 @@ import {
   getFirestore,
   initializeFirestore,
   persistentLocalCache,
-  persistentMultipleTabManager,
+  persistentSingleTabManager,
   Firestore
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -27,7 +27,7 @@ function createFirestoreInstance(): Firestore {
       {
         experimentalForceLongPolling: true,
         localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager()
+          tabManager: persistentSingleTabManager({ forceOwnership: true })
         })
       },
       firebaseConfig.firestoreDatabaseId
