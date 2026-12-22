@@ -1,5 +1,10 @@
 import React from 'react';
-import { X, ShieldCheck, FileText, CheckCircle2 } from 'lucide-react';
+import { X, FileText, Phone, Mail } from 'lucide-react';
+import {
+  OFFICIAL_EMAIL,
+  OFFICIAL_PHONE_DISPLAY,
+  OFFICIAL_TEL_URL
+} from '../utils/security';
 
 interface PrivacyPolicyDialogProps {
   onDismiss: () => void;
@@ -71,6 +76,29 @@ export const PrivacyPolicyDialog: React.FC<PrivacyPolicyDialogProps> = ({ onDism
               </a>
               . Live GPS ride tracking requires explicit user permission and can be revoked anytime via device settings.
             </p>
+          </div>
+
+          <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 space-y-1">
+            <h4 className="font-bold text-emerald-950">6. Official Contact &amp; Booking Dispatch</h4>
+            <p className="text-emerald-900">
+              For bookings, support, or privacy inquiries, reach our official 24/7 desk directly:
+            </p>
+            <div className="flex flex-wrap items-center gap-3 pt-1 font-bold">
+              <a
+                href={OFFICIAL_TEL_URL}
+                className="inline-flex items-center gap-1 text-emerald-800 hover:underline"
+              >
+                <Phone className="w-3.5 h-3.5" />
+                <span>{OFFICIAL_PHONE_DISPLAY}</span>
+              </a>
+              <a
+                href={`mailto:${OFFICIAL_EMAIL}`}
+                className="inline-flex items-center gap-1 text-[#5038ED] hover:underline"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>{OFFICIAL_EMAIL}</span>
+              </a>
+            </div>
           </div>
         </div>
 

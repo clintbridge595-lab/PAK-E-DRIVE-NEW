@@ -191,7 +191,7 @@ export const FaqSupportDialog: React.FC<FaqSupportDialogProps> = ({ onDismiss })
         <div className="p-3.5 bg-white border-t border-gray-200 flex items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 text-[11px] text-gray-600">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>Need custom corporate or wedding fleet rates? Call +92 315 2292493</span>
+            <span>Need custom corporate or wedding fleet rates? Call/WhatsApp +92 315 2292493 • pakedrive322@gmail.com</span>
           </div>
           <button
             type="button"

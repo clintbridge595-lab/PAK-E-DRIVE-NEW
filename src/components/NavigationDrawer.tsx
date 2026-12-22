@@ -1,6 +1,11 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
 import {
+  OFFICIAL_EMAIL,
+  OFFICIAL_PHONE_DISPLAY,
+  buildWhatsAppUrl
+} from '../utils/security';
+import {
   Car,
   Ticket,
   Search,
@@ -13,7 +18,7 @@ import {
   Info,
   X,
   Phone,
-  Code2,
+  Mail,
   CheckCircle,
   LogIn,
   ClipboardCheck,
@@ -38,7 +43,6 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({ isOpen, onCl
     setShowVerificationDialog,
     setShowAdminPanel,
     setShowLiveTracking,
-    setShowBuildLogAnalyzer,
     setShowPrivacyPolicy,
     setShowAboutApp,
     setShowFaqSupport,
@@ -145,14 +149,23 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({ isOpen, onCl
           </button>
 
           <a
-            href="https://wa.me/923152292493?text=Assalam-o-Alaikum%20PAK%20E%20DRIVE!%20I%20need%20assistance."
+            href={buildWhatsAppUrl('Assalam-o-Alaikum PAK E DRIVE! I need assistance.')}
             target="_blank"
             rel="noopener noreferrer"
             onClick={onClose}
             className="w-full flex items-center gap-3 px-3 py-2.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 rounded-xl text-left"
           >
             <Phone className="w-4 h-4 text-emerald-600" />
-            <span>WhatsApp Helpline</span>
+            <span>WhatsApp: {OFFICIAL_PHONE_DISPLAY}</span>
+          </a>
+
+          <a
+            href={`mailto:${OFFICIAL_EMAIL}`}
+            onClick={onClose}
+            className="w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-[#5038ED] hover:bg-indigo-50 rounded-xl text-left"
+          >
+            <Mail className="w-4 h-4 text-[#5038ED]" />
+            <span className="truncate">{OFFICIAL_EMAIL}</span>
           </a>
 
           <button
@@ -253,17 +266,6 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({ isOpen, onCl
           <button
             onClick={() => {
               onClose();
-              setShowBuildLogAnalyzer(true);
-            }}
-            className="w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-indigo-700 hover:bg-indigo-50 rounded-xl text-left"
-          >
-            <Code2 className="w-4 h-4 text-indigo-600" />
-            <span>AI Build Log Analyzer</span>
-          </button>
-
-          <button
-            onClick={() => {
-              onClose();
               setShowFaqSupport(true);
             }}
             className="w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-xl text-left cursor-pointer"
@@ -296,9 +298,10 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({ isOpen, onCl
         </div>
 
         {/* Footer */}
-        <div className="p-4 bg-gray-50 border-t border-gray-200 text-xs text-gray-500">
+        <div className="p-4 bg-gray-50 border-t border-gray-200 text-xs text-gray-500 space-y-0.5">
           <p className="font-bold text-gray-700">PAK E DRIVE - Rent A Car</p>
-          <p>Helpline: +92 315 2292493</p>
+          <p>WhatsApp / Call: {OFFICIAL_PHONE_DISPLAY}</p>
+          <p className="truncate">Email: {OFFICIAL_EMAIL}</p>
           <p className="text-[10px] text-gray-400 mt-1">Version 2.4.0 (Enterprise Fleet)</p>
         </div>
       </div>

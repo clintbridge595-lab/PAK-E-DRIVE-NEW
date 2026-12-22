@@ -24,7 +24,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleDrawer }) => {
     0: 'PAK E DRIVE',
     1: 'My Bookings & Trips',
     2: 'Fleet Catalog & Rates',
-    3: 'PAK E DRIVE AI Assistant',
+    3: 'Support & Dispatch Desk',
     4: 'My Profile & Security'
   };
 

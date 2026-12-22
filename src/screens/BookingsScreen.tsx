@@ -13,11 +13,20 @@ import {
   XCircle,
   Car,
   KeyRound,
-  ShieldCheck
+  ShieldCheck,
+  Star
 } from 'lucide-react';
 
 export const BookingsScreen: React.FC = () => {
-  const { bookings, cancelBooking, setActiveTab, setShowLiveTracking, setConfirmedBooking } = useApp();
+  const {
+    bookings,
+    cancelBooking,
+    completeBooking,
+    setReviewingBooking,
+    setActiveTab,
+    setShowLiveTracking,
+    setConfirmedBooking
+  } = useApp();
   const [selectedSubTab, setSelectedSubTab] = useState<0 | 1>(0); // 0: Active, 1: Past/Cancelled
   const [confirmingCancelId, setConfirmingCancelId] = useState<string | null>(null);
 
@@ -268,7 +277,7 @@ export const BookingsScreen: React.FC = () => {
               <div className="flex items-center justify-between gap-2 pt-1 text-xs flex-wrap">
                 {booking.status !== 'Cancelled' && booking.status !== 'Completed' ? (
                   <>
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       <button
                         type="button"
                         onClick={() => setConfirmedBooking(booking)}
@@ -284,6 +293,17 @@ export const BookingsScreen: React.FC = () => {
                       >
                         <Navigation className="w-3.5 h-3.5" />
                         Track Live
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          completeBooking(booking.id);
+                          setSelectedSubTab(1);
+                        }}
+                        className="flex items-center gap-1 text-emerald-700 font-bold hover:underline cursor-pointer"
+                      >
+                        <CheckCircle className="w-3.5 h-3.5" />
+                        Mark Completed
                       </button>
                     </div>
 
@@ -317,6 +337,33 @@ export const BookingsScreen: React.FC = () => {
                       </button>
                     )}
                   </>
+                ) : booking.status === 'Completed' ? (
+                  <div className="w-full flex flex-wrap items-center justify-between gap-2 pt-1">
+                    {booking.reviewedAt ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
+                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                        Rated {booking.customerRating || 5}★
+                        {booking.driverRatingGiven ? ` (Driver ${booking.driverRatingGiven}★` : ''}
+                        {booking.carConditionRatingGiven ? ` • Car ${booking.carConditionRatingGiven}★)` : ''}
+                      </span>
+                    ) : (
+                      <span className="text-gray-500 text-[11px]">
+                        How was your trip with {booking.driverName}?
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setReviewingBooking(booking)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
+                        booking.reviewedAt
+                          ? 'bg-gray-100 hover:bg-gray-200 text-gray-800'
+                          : 'bg-[#5038ED] hover:bg-[#3f27d4] text-white shadow-xs'
+                      }`}
+                    >
+                      <Star className={`w-3.5 h-3.5 ${booking.reviewedAt ? 'text-amber-500' : 'fill-amber-300 text-amber-300'}`} />
+                      <span>{booking.reviewedAt ? 'Edit Review' : 'Rate Driver & Car'}</span>
+                    </button>
+                  </div>
                 ) : (
                   <span className="text-gray-400 text-[11px]">
                     Booking closed • 24/7 Helpline +92 315 2292493

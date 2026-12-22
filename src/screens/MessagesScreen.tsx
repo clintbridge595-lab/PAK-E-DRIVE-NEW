@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { Bot, Send, PhoneCall, Sparkles, User, MessageCircle } from 'lucide-react';
+import { Headphones, Send, User, MessageCircle } from 'lucide-react';
 
 export const MessagesScreen: React.FC = () => {
   const { chatMessages, sendChatMessage } = useApp();
@@ -39,17 +39,17 @@ export const MessagesScreen: React.FC = () => {
       <div className="bg-white rounded-2xl border border-gray-200 p-3.5 shadow-xs flex items-center justify-between mb-3 shrink-0">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-full bg-[#132238] flex items-center justify-center text-white shrink-0">
-            <Bot className="w-5 h-5" />
+            <Headphones className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-bold text-[#132238]">
-                PAK E DRIVE AI Assistant
+                PAK E DRIVE Support Desk
               </h3>
             </div>
             <p className="text-[11px] text-emerald-700 font-medium flex items-center gap-1">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              Online • Instant Quotation & Protocol Advisory
+              24/7 Live Desk • Rates, Routes &amp; Booking Help
             </p>
           </div>
         </div>
@@ -94,7 +94,7 @@ export const MessagesScreen: React.FC = () => {
                   isBot ? 'bg-[#132238] text-white' : 'bg-emerald-600 text-white'
                 }`}
               >
-                {isBot ? <Bot className="w-4 h-4" /> : <User className="w-4 h-4" />}
+                {isBot ? <Headphones className="w-4 h-4" /> : <User className="w-4 h-4" />}
               </div>
 
               <div
@@ -119,7 +119,7 @@ export const MessagesScreen: React.FC = () => {
         {isSending && (
           <div className="flex gap-2 items-center text-xs text-gray-400 italic">
             <span className="w-2 h-2 rounded-full bg-gray-400 animate-ping" />
-            AI Advisor is generating rates...
+            Support desk is preparing your quotation...
           </div>
         )}
         <div ref={messagesEndRef} />

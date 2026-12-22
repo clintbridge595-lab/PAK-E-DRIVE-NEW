@@ -30,6 +30,8 @@ import { AuthDialog } from './dialogs/AuthDialog';
 import { PrivacyPolicyDialog } from './dialogs/PrivacyPolicyDialog';
 import { AboutAppDialog } from './dialogs/AboutAppDialog';
 import { FaqSupportDialog } from './dialogs/FaqSupportDialog';
+import { DriverRatingModal } from './dialogs/DriverRatingModal';
+import { PromoVouchersDialog } from './dialogs/PromoVouchersDialog';
 
 import { MessageCircle, Maximize2, Minimize2 } from 'lucide-react';
 import { AppSplashScreen } from './components/AppSplashScreen';
@@ -68,7 +70,11 @@ export const App: React.FC = () => {
     showAboutApp,
     setShowAboutApp,
     showCitySelector,
-    setShowCitySelector
+    setShowCitySelector,
+    reviewingBooking,
+    setReviewingBooking,
+    showPromoVouchers,
+    setShowPromoVouchers
   } = useApp();
 
   const isNativePlatform = Capacitor.isNativePlatform();
@@ -373,6 +379,19 @@ export const App: React.FC = () => {
       {showFaqSupport && (
         <FaqSupportDialog
           onDismiss={() => setShowFaqSupport(false)}
+        />
+      )}
+
+      {reviewingBooking && (
+        <DriverRatingModal
+          booking={reviewingBooking}
+          onDismiss={() => setReviewingBooking(null)}
+        />
+      )}
+
+      {showPromoVouchers && (
+        <PromoVouchersDialog
+          onDismiss={() => setShowPromoVouchers(false)}
         />
       )}
     </>

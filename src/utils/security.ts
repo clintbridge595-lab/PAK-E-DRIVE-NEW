@@ -1,6 +1,19 @@
 import { Car } from '../types';
 import { INITIAL_FLEET } from '../data/mockData';
 
+export const OFFICIAL_EMAIL = 'pakedrive322@gmail.com';
+export const OFFICIAL_PHONE_DISPLAY = '+92 315 2292493';
+export const OFFICIAL_WHATSAPP_NUMBER = '923152292493';
+export const OFFICIAL_TEL_URL = 'tel:+923152292493';
+
+export function buildWhatsAppUrl(message: string): string {
+  return `https://wa.me/${OFFICIAL_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+}
+
+export function buildMailtoUrl(subject: string, body: string): string {
+  return `mailto:${OFFICIAL_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
 const LOCKED_FLEET_RATE_MAP: ReadonlyMap<string, { dailyRate: number; tenHourRate: number; rateType: string }> =
   new Map(
     INITIAL_FLEET.map((c) => [

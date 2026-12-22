@@ -1,13 +1,10 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { doc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, firestore } from '../lib/firebase';
 import { postApiJson } from '../lib/api';
 import {
   clampString,
-  sanitizeFirestoreId,
-  handleFirestoreError,
-  OperationType,
-  formatGoogleAuthError
+  sanitizeFirestoreId
 } from '../firebase';
 import {
   getLockedVehicleRate,
@@ -19,7 +16,9 @@ import {
   isSafeImageUrl,
   maskCnic,
   generateBookingOtp,
-  computeBookingIntegrityCode
+  computeBookingIntegrityCode,
+  OFFICIAL_EMAIL,
+  OFFICIAL_PHONE_DISPLAY
 } from '../utils/security';
 import { useApp } from '../context/AppContext';
 import { Car, Booking } from '../types';
@@ -130,8 +129,7 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
     addBooking,
     updateProfile,
     ensureUserDoc,
-    signInWithGoogle,
-    firebaseUser
+    activePromoCode
   } = useApp();
 
   // Locked official fleet rate (tamper-proof against client state edits)
@@ -159,7 +157,7 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
   const [customerName, setCustomerName] = useState(
     userProfile.name && userProfile.name !== 'Guest Member'
       ? userProfile.name
-      : firebaseUser?.displayName || ''
+      : ''
   );
   const [customerPhone, setCustomerPhone] = useState(userProfile.phone || '+92 3');
   const [customerCnic, setCustomerCnic] = useState(() =>
@@ -177,7 +175,6 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
   const [promoError, setPromoError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isAuthLoading, setIsAuthLoading] = useState(false);
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -211,6 +208,20 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
     ? lockedRate.tenHourRate || lockedRate.dailyRate
     : lockedRate.dailyRate;
   const subtotalPrice = baseRate * durationDays;
+  const didAutoApplyPromoRef = useRef(false);
+
+  useEffect(() => {
+    if (!didAutoApplyPromoRef.current && activePromoCode) {
+      didAutoApplyPromoRef.current = true;
+      const res = evaluatePromoCode(activePromoCode, subtotalPrice);
+      if (res.valid && res.promo) {
+        setPromoInput(res.promo.code);
+        setAppliedPromo(res.promo);
+        setPromoError(null);
+      }
+    }
+  }, [activePromoCode, subtotalPrice]);
+
   const activePromoEval = appliedPromo ? evaluatePromoCode(appliedPromo.code, subtotalPrice) : null;
   const discountAmount = activePromoEval?.valid ? activePromoEval.discountAmount : 0;
   const totalEstimatedPrice = Math.max(0, subtotalPrice - discountAmount);
@@ -260,21 +271,6 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
     setSelectedRequests((prev) =>
       prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]
     );
-  };
-
-  const handleGoogleSignIn = async () => {
-    setSubmitError(null);
-    setIsAuthLoading(true);
-    try {
-      const user = await signInWithGoogle();
-      if (user?.displayName && (!customerName || customerName === 'Guest Member')) {
-        setCustomerName(user.displayName);
-      }
-    } catch (err) {
-      setSubmitError(formatGoogleAuthError(err));
-    } finally {
-      setIsAuthLoading(false);
-    }
   };
 
   const handleContinueAfterCnic = (e: React.FormEvent) => {
@@ -352,25 +348,16 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
 
     setCnicError('');
     setCustomerCnic(formattedCnic);
-    if (formattedCnic !== userProfile.cnic) {
-      updateProfile({ cnic: formattedCnic });
-    }
-
-    if (!navigator.onLine) {
-      setIsOnline(false);
-      setSubmitError(
-        'You are currently offline. Please reconnect to the internet so your booking can be securely saved.'
-      );
-      return;
-    }
-
-    const currentUser = auth.currentUser;
-    if (!currentUser) {
-      setSubmitError('Please sign in with Google below to save and lock your verified reservation.');
-      return;
-    }
+    const profilePatch: Partial<typeof userProfile> = {
+      isLoggedIn: true,
+      name: cleanName,
+      phone: cleanPhone,
+      cnic: formattedCnic
+    };
+    updateProfile(profilePatch);
 
     setIsSubmitting(true);
+    const currentUser = auth.currentUser;
     const createdAtMs = Date.now();
     const bookingId = sanitizeFirestoreId(
       `BK-${Math.floor(10000 + Math.random() * 90000)}-${createdAtMs.toString().slice(-4)}`,
@@ -455,80 +442,59 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
       specialNote: cleanSpecialNote || undefined
     };
 
-    const bookingPath = `bookings/${bookingId}`;
-
     try {
-      await ensureUserDoc(currentUser);
+      if (currentUser && navigator.onLine) {
+        try {
+          await ensureUserDoc(currentUser);
 
-      await setDoc(doc(firestore, 'bookings', bookingId), {
-        id: bookingId,
-        userId: currentUser.uid,
-        carId: clampString(newBooking.carId, 80, 'car_default'),
-        carName: clampString(newBooking.carName, 120, 'Executive Vehicle'),
-        carCategory: clampString(newBooking.carCategory, 40, 'Sedan'),
-        carImageUrl: clampString(newBooking.carImageUrl, 300),
-        tripType: clampString(newBooking.tripType, 60, 'Local City'),
-        pickupCity: clampString(newBooking.pickupCity, 60, 'Karachi'),
-        pickupAddress: clampString(newBooking.pickupAddress, 240, 'City Pickup'),
-        dropCity: clampString(newBooking.dropCity, 60, 'Karachi'),
-        dropAddress: clampString(newBooking.dropAddress, 240, 'City Drop'),
-        dateText: clampString(newBooking.dateText, 40, 'Tomorrow'),
-        timeText: clampString(newBooking.timeText, 30, '10:00 AM'),
-        rentalDurationText: clampString(newBooking.rentalDurationText, 80, '1 Day'),
-        withDriver: true,
-        totalEstimatedPrice: Math.max(500, Math.round(newBooking.totalEstimatedPrice)),
-        customerName: clampString(newBooking.customerName, 100, userProfile.name || 'Customer'),
-        customerPhone: clampString(newBooking.customerPhone, 30, '+92 315 2292493'),
-        customerCnic: clampString(formattedCnic, 25),
-        status: 'Confirmed',
-        driverName: clampString(newBooking.driverName, 100, 'Muhammad Aslam'),
-        driverPhone: clampString(newBooking.driverPhone, 30, '+92 315 2292493'),
-        vehiclePlateNumber: clampString(newBooking.vehiclePlateNumber, 30, 'PED-786'),
-        advancePaid: Math.min(verifiedTotal, Math.max(0, Math.round(verifiedAdvance))),
-        paymentGateway: clampString(newBooking.paymentGateway || 'Cash / Escrow', 60),
-        promoCode: clampString(verifiedPromoCode || '', 32),
-        discountAmount: Math.max(0, Math.round(verifiedDiscount)),
-        pickupOtp: clampString(pickupOtp, 8),
-        securityHash: clampString(securityHash, 40),
-        specialNote: clampString(cleanSpecialNote, 240),
-        clientCreatedAtMs: createdAtMs,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
+          await setDoc(doc(firestore, 'bookings', bookingId), {
+            id: bookingId,
+            userId: currentUser.uid,
+            carId: clampString(newBooking.carId, 80, 'car_default'),
+            carName: clampString(newBooking.carName, 120, 'Executive Vehicle'),
+            carCategory: clampString(newBooking.carCategory, 40, 'Sedan'),
+            carImageUrl: clampString(newBooking.carImageUrl, 300),
+            tripType: clampString(newBooking.tripType, 60, 'Local City'),
+            pickupCity: clampString(newBooking.pickupCity, 60, 'Karachi'),
+            pickupAddress: clampString(newBooking.pickupAddress, 240, 'City Pickup'),
+            dropCity: clampString(newBooking.dropCity, 60, 'Karachi'),
+            dropAddress: clampString(newBooking.dropAddress, 240, 'City Drop'),
+            dateText: clampString(newBooking.dateText, 40, 'Tomorrow'),
+            timeText: clampString(newBooking.timeText, 30, '10:00 AM'),
+            rentalDurationText: clampString(newBooking.rentalDurationText, 80, '1 Day'),
+            withDriver: true,
+            totalEstimatedPrice: Math.max(500, Math.round(newBooking.totalEstimatedPrice)),
+            customerName: clampString(newBooking.customerName, 100, userProfile.name || 'Customer'),
+            customerPhone: clampString(newBooking.customerPhone, 30, OFFICIAL_PHONE_DISPLAY),
+            customerCnic: clampString(formattedCnic, 25),
+            status: 'Confirmed',
+            driverName: clampString(newBooking.driverName, 100, 'Muhammad Aslam'),
+            driverPhone: clampString(newBooking.driverPhone, 30, OFFICIAL_PHONE_DISPLAY),
+            vehiclePlateNumber: clampString(newBooking.vehiclePlateNumber, 30, 'PED-786'),
+            advancePaid: Math.min(verifiedTotal, Math.max(0, Math.round(verifiedAdvance))),
+            paymentGateway: clampString(newBooking.paymentGateway || 'Cash / Escrow', 60),
+            promoCode: clampString(verifiedPromoCode || '', 32),
+            discountAmount: Math.max(0, Math.round(verifiedDiscount)),
+            pickupOtp: clampString(pickupOtp, 8),
+            securityHash: clampString(securityHash, 40),
+            specialNote: clampString(cleanSpecialNote, 240),
+            clientCreatedAtMs: createdAtMs,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
 
-      await updateDoc(doc(firestore, 'users', currentUser.uid), {
-        cnic: clampString(formattedCnic, 25),
-        totalTrips: (userProfile.totalTrips || 0) + 1,
-        updatedAt: serverTimestamp()
-      });
+          await updateDoc(doc(firestore, 'users', currentUser.uid), {
+            cnic: clampString(formattedCnic, 25),
+            totalTrips: (userProfile.totalTrips || 0) + 1,
+            updatedAt: serverTimestamp()
+          });
+        } catch {
+          // Simple Login booking still saves locally and opens WhatsApp dispatch immediately
+        }
+      }
 
       addBooking(newBooking, { skipFirestoreWrite: true });
       onDismiss();
-    } catch (error) {
-      const errCode = (error as { code?: string })?.code || '';
-      const errMsg = error instanceof Error ? error.message : String(error);
-
-      if (
-        !navigator.onLine ||
-        errCode === 'unavailable' ||
-        errCode === 'failed-precondition' ||
-        errMsg.toLowerCase().includes('offline') ||
-        errMsg.toLowerCase().includes('network')
-      ) {
-        setSubmitError(
-          'Could not reach Firestore while offline or on an unstable network. Please check your internet and try again.'
-        );
-      } else if (errCode === 'permission-denied') {
-        try {
-          handleFirestoreError(error, OperationType.CREATE, bookingPath);
-        } catch {
-          setSubmitError(
-            'Permission denied while saving booking. Please verify your Google account email and CNIC format.'
-          );
-        }
-      } else {
-        setSubmitError('Unable to save your booking right now. Please try again in a moment.');
-      }
     } finally {
       setIsSubmitting(false);
     }
@@ -1025,23 +991,15 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
               {/* STEP 3: REVIEW, PROMO & SECURE CONFIRM */}
               {step === 3 && (
                 <div className="space-y-3.5">
-                  {!auth.currentUser && (
-                    <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 space-y-2 text-xs">
-                      <div className="flex items-center gap-2 text-indigo-950 font-bold">
-                        <ShieldCheck className="w-4 h-4 text-[#5038ED]" />
-                        <span>Sign in with Google to lock your encrypted booking</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleGoogleSignIn}
-                        disabled={isAuthLoading}
-                        className="w-full py-2.5 px-3 rounded-xl bg-[#5038ED] hover:bg-[#3B20D0] text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                      >
-                        {isAuthLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                        <span>{isAuthLoading ? 'Signing in...' : 'Continue with Google'}</span>
-                      </button>
+                  <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center gap-2.5 text-xs text-emerald-950">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="font-bold">Direct WhatsApp Booking Dispatch</p>
+                      <p className="text-[10px] text-emerald-800 truncate">
+                        After confirming, send your pass to WhatsApp {OFFICIAL_PHONE_DISPLAY} • {OFFICIAL_EMAIL}
+                      </p>
                     </div>
-                  )}
+                  </div>
 
                   {/* Compact Trip Recap */}
                   <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2 text-xs">
@@ -1115,7 +1073,7 @@ export const BookingFlowDialog: React.FC<BookingFlowDialogProps> = ({ car, onDis
                             handleApplyPromo();
                           }
                         }}
-                        placeholder="EID20, PAKDAY14, RAMZAN15"
+                        placeholder="EID20, PAKDAY14, WEDDING10"
                         className="flex-1 p-2.5 bg-white border border-indigo-200 rounded-xl font-mono uppercase text-xs focus:outline-none focus:border-[#5038ED]"
                       />
                       <button

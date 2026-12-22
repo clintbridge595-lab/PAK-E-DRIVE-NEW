@@ -90,6 +90,9 @@ interface AppContextType {
   showPrivacyPolicy: boolean;
   showAboutApp: boolean;
   showCitySelector: boolean;
+  reviewingBooking: Booking | null;
+  showPromoVouchers: boolean;
+  activePromoCode: string | null;
 
   // Setters & Actions
   setSelectedCity: (city: string) => void;
@@ -112,12 +115,17 @@ interface AppContextType {
   setShowPrivacyPolicy: (show: boolean) => void;
   setShowAboutApp: (show: boolean) => void;
   setShowCitySelector: (show: boolean) => void;
+  setReviewingBooking: (booking: Booking | null) => void;
+  setShowPromoVouchers: (show: boolean) => void;
+  setActivePromoCode: (code: string | null) => void;
 
   // Business & Firebase logic
   signInWithGoogle: () => Promise<User | null>;
   ensureUserDoc: (user: User, overrides?: Partial<UserProfile>) => Promise<void>;
   addBooking: (booking: Booking, options?: { skipFirestoreWrite?: boolean }) => void;
   cancelBooking: (id: string) => void;
+  completeBooking: (id: string) => void;
+  submitBookingReview: (bookingId: string, review: Review) => void;
   addPartnerCar: (car: Car) => void;
   addReview: (review: Review) => void;
   loginUser: (name: string, phone: string, email?: string, cnic?: string) => void;
@@ -354,6 +362,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [showPrivacyPolicy, setShowPrivacyPolicy] = useState<boolean>(false);
   const [showAboutApp, setShowAboutApp] = useState<boolean>(false);
   const [showCitySelector, setShowCitySelector] = useState<boolean>(false);
+  const [reviewingBooking, setReviewingBooking] = useState<Booking | null>(null);
+  const [showPromoVouchers, setShowPromoVouchers] = useState<boolean>(false);
+  const [activePromoCode, setActivePromoCodeState] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('pakedrive_active_promo') || null;
+    } catch {
+      return null;
+    }
+  });
+
+  const setActivePromoCode = (code: string | null) => {
+    const normalized = code ? code.trim().toUpperCase().slice(0, 32) : null;
+    setActivePromoCodeState(normalized);
+    try {
+      if (normalized) {
+        localStorage.setItem('pakedrive_active_promo', normalized);
+      } else {
+        localStorage.removeItem('pakedrive_active_promo');
+      }
+    } catch {}
+  };
 
   // Sync local caches
   useEffect(() => {
@@ -416,7 +445,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             accountType: overrides?.accountType || 'CLIENT',
             name: clampString(overrides?.name || user.displayName || 'PAK E DRIVE Member', 100, 'PAK E DRIVE Member'),
             phone: clampString(overrides?.phone || user.phoneNumber || '+92 315 2292493', 30),
-            email: clampString(user.email || overrides?.email || 'member@pakedrive.pk', 160, 'member@pakedrive.pk'),
+            email: clampString(user.email || overrides?.email || 'pakedrive322@gmail.com', 160, 'pakedrive322@gmail.com'),
             photoUrl: clampString(user.photoURL || '', 500),
             cnic: clampString(overrides?.cnic || '', 25),
             cnicExpiryDate: clampString(overrides?.cnicExpiryDate || '', 30),
@@ -1060,6 +1089,71 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const completeBooking = (id: string) => {
+    let targetBooking: Booking | null = null;
+    setBookings((prev) =>
+      prev.map((b) => {
+        if (b.id === id) {
+          const updated: Booking = { ...b, status: 'Completed' };
+          targetBooking = updated;
+          return updated;
+        }
+        return b;
+      })
+    );
+
+    if (targetBooking) {
+      setReviewingBooking(targetBooking);
+    } else {
+      const found = bookings.find((b) => b.id === id);
+      if (found) {
+        setReviewingBooking({ ...found, status: 'Completed' });
+      }
+    }
+
+    const currentUser = auth.currentUser;
+    if (currentUser) {
+      const safeId = sanitizeFirestoreId(id, 'BK');
+      updateDoc(doc(db, 'bookings', safeId), {
+        status: 'Completed',
+        updatedAt: serverTimestamp()
+      }).catch(() => {
+        // Keep local completion active even if Firestore sync is unavailable
+      });
+    }
+  };
+
+  const submitBookingReview = (bookingId: string, review: Review) => {
+    addReview(review);
+    const reviewedAt = Date.now();
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === bookingId
+          ? {
+              ...b,
+              status: 'Completed' as const,
+              reviewedAt,
+              customerRating: review.rating,
+              driverRatingGiven: review.driverRating,
+              carConditionRatingGiven: review.carConditionRating ?? review.rating
+            }
+          : b
+      )
+    );
+    setReviewingBooking((prev) =>
+      prev && prev.id === bookingId
+        ? {
+            ...prev,
+            status: 'Completed',
+            reviewedAt,
+            customerRating: review.rating,
+            driverRatingGiven: review.driverRating,
+            carConditionRatingGiven: review.carConditionRating ?? review.rating
+          }
+        : prev
+    );
+  };
+
   const addPartnerCar = (car: Car) => {
     const safeId = sanitizeFirestoreId(car.id, 'partner');
     const safeCar: Car = { ...car, id: safeId };
@@ -1599,7 +1693,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           'Motorway Intercity Routes:\n• Karachi ➔ Hyderabad: Rs. 7,500 with toll & fuel (Only Drop)\n• Karachi ➔ Lahore: Rs. 50,000 with toll & fuel (Only Drop)\n• Karachi ➔ Islamabad: Rs. 70,000 with toll & fuel (Only Drop)\n• Karachi ➔ Multan: Rs. 40,000 with toll & fuel (Only Drop)';
       } else {
         botReplyText =
-          'PAK E DRIVE guarantees clean, chilled AC vehicles with verified chauffeurs across Karachi, Lahore, Islamabad, and 47+ cities. You can book directly in the app or tap WhatsApp (+92 315 2292493) for 24/7 custom booking assistance!';
+          'PAK E DRIVE guarantees clean, chilled AC vehicles with verified chauffeurs across Karachi, Lahore, Islamabad, and 47+ cities. You can book directly in the app or contact us on WhatsApp (+92 315 2292493) or email (pakedrive322@gmail.com) for 24/7 custom booking assistance!';
       }
     }
 
@@ -1667,6 +1761,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showPrivacyPolicy,
         showAboutApp,
         showCitySelector,
+        reviewingBooking,
+        showPromoVouchers,
+        activePromoCode,
         setSelectedCity,
         setSelectedCategory,
         setSearchQuery,
@@ -1687,10 +1784,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setShowPrivacyPolicy,
         setShowAboutApp,
         setShowCitySelector,
+        setReviewingBooking,
+        setShowPromoVouchers,
+        setActivePromoCode,
         signInWithGoogle,
         ensureUserDoc,
         addBooking,
         cancelBooking,
+        completeBooking,
+        submitBookingReview,
         addPartnerCar,
         addReview,
         loginUser,

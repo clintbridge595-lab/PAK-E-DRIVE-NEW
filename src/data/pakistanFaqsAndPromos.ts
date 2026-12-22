@@ -117,6 +117,10 @@ export interface PromoCodeDefinition {
   code: string;
   title: string;
   badgeText: string;
+  festivalTag: string;
+  description: string;
+  validUntil: string;
+  accent: 'emerald' | 'indigo' | 'amber' | 'rose' | 'sky' | 'teal';
   discountType: 'percent' | 'flat';
   discountValue: number;
   maxDiscount?: number;
@@ -126,8 +130,12 @@ export interface PromoCodeDefinition {
 export const PAKISTAN_PROMO_CODES: PromoCodeDefinition[] = [
   {
     code: 'EID20',
-    title: 'Eid-ul-Fitr & Eid-ul-Adha Holiday Special',
+    title: 'Eid-ul-Fitr & Eid-ul-Adha Special',
     badgeText: '20% OFF',
+    festivalTag: 'Eid Mubarak',
+    description: 'Celebrate Eid family visits & city tours with 20% off base fare (up to Rs. 8,000 savings).',
+    validUntil: 'Valid all Eid holidays',
+    accent: 'emerald',
     discountType: 'percent',
     discountValue: 20,
     maxDiscount: 8000
@@ -136,30 +144,58 @@ export const PAKISTAN_PROMO_CODES: PromoCodeDefinition[] = [
     code: 'PAKDAY14',
     title: '14th August Independence Day Offer',
     badgeText: '14% OFF',
+    festivalTag: 'Azadi Offer',
+    description: 'Save 14% across Karachi, Lahore, Islamabad & intercity motorway routes (max Rs. 5,000).',
+    validUntil: 'August & national holidays',
+    accent: 'teal',
     discountType: 'percent',
     discountValue: 14,
     maxDiscount: 5000
   },
   {
     code: 'RAMZAN15',
-    title: 'Ramzan Kareem Family Commute Discount',
+    title: 'Ramzan Kareem Family Discount',
     badgeText: '15% OFF',
+    festivalTag: 'Ramzan Offer',
+    description: 'Comfortable AC chauffeur rides for Iftar, Taraweeh & family travel (up to Rs. 4,500 off).',
+    validUntil: 'Valid during Ramzan',
+    accent: 'amber',
     discountType: 'percent',
     discountValue: 15,
     maxDiscount: 4500
   },
   {
-    code: 'WINTER10',
-    title: 'Winter & Northern Areas Season Discount',
+    code: 'WEDDING10',
+    title: 'Shadi / Barat & Walima VIP Offer',
     badgeText: '10% OFF',
+    festivalTag: 'Wedding Season',
+    description: '10% discount on Audi A6, Land Cruiser V8, Prado & Fortuner bridal bookings (up to Rs. 5,000).',
+    validUntil: 'Year-round wedding bookings',
+    accent: 'rose',
+    discountType: 'percent',
+    discountValue: 10,
+    maxDiscount: 5000
+  },
+  {
+    code: 'WINTER10',
+    title: 'Winter & Northern Areas Season',
+    badgeText: '10% OFF',
+    festivalTag: 'Winter Trips',
+    description: 'Save 10% on Murree, Swat, Hunza, Skardu & highway touring bookings (up to Rs. 4,000).',
+    validUntil: 'Winter travel season',
+    accent: 'sky',
     discountType: 'percent',
     discountValue: 10,
     maxDiscount: 4000
   },
   {
     code: 'WAPSI500',
-    title: 'Wapsi Highway Ride Flat Bonus',
+    title: 'Wapsi One-Way Ride Bonus',
     badgeText: 'Rs. 500 OFF',
+    festivalTag: 'Wapsi Bonus',
+    description: 'Extra flat Rs. 500 off any booking fare of Rs. 4,000 or more across Pakistan.',
+    validUntil: 'Active on all routes',
+    accent: 'indigo',
     discountType: 'flat',
     discountValue: 500,
     minSubtotal: 4000
@@ -188,7 +224,7 @@ export function evaluatePromoCode(rawCode: string, subtotal: number): PromoEvalu
     return {
       valid: false,
       discountAmount: 0,
-      error: `Promo code "${normalized}" is invalid or expired. Try EID20, PAKDAY14, RAMZAN15, WINTER10, or WAPSI500.`
+      error: `Promo code "${normalized}" is invalid or expired. Try EID20, PAKDAY14, RAMZAN15, WEDDING10, WINTER10, or WAPSI500.`
     };
   }
 

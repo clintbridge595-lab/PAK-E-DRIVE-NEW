@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
+import { graphql, buildSchema } from 'graphql';
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -72,7 +73,162 @@ function loadLockedFleetRates(): Map<string, { dailyRate: number; tenHourRate: n
   return rates;
 }
 
+interface CatalogVehicle {
+  id: string;
+  name: string;
+  variant: string;
+  make: string;
+  category: string;
+  dailyRate: number;
+  tenHourRate: number;
+  priceDisplay: string;
+  rateType: string;
+  fromCity: string;
+  seats: number;
+  transmission: string;
+  fuelType: string;
+  imageUrl: string;
+}
+
+function extractStringField(block: string, field: string): string {
+  const m = block.match(new RegExp(`\\b${field}:\\s*["']([^"']*)["']`));
+  return m ? m[1] : '';
+}
+
+function extractNumberField(block: string, field: string): number {
+  const m = block.match(new RegExp(`\\b${field}:\\s*(\\d+)`));
+  return m ? Number(m[1]) : 0;
+}
+
+function loadFleetCatalog(): CatalogVehicle[] {
+  const vehicles: CatalogVehicle[] = [];
+  try {
+    const mockPath = path.resolve(process.cwd(), 'src/data/mockData.ts');
+    const content = fs.readFileSync(mockPath, 'utf-8');
+    const fleetBlockMatch = content.match(/export const INITIAL_FLEET[\s\S]*?\n\];/);
+    const fleetBlock = fleetBlockMatch ? fleetBlockMatch[0] : content;
+    const chunks = fleetBlock.split(/\n  \{\s*\n/).slice(1);
+    for (const chunk of chunks) {
+      const id = extractStringField(chunk, 'id');
+      if (!id) continue;
+      vehicles.push({
+        id,
+        name: extractStringField(chunk, 'name'),
+        variant: extractStringField(chunk, 'variant'),
+        make: extractStringField(chunk, 'make'),
+        category: extractStringField(chunk, 'category'),
+        dailyRate: extractNumberField(chunk, 'dailyRate'),
+        tenHourRate: extractNumberField(chunk, 'tenHourRate'),
+        priceDisplay: extractStringField(chunk, 'priceDisplay'),
+        rateType: extractStringField(chunk, 'rateType') || '/ 10h',
+        fromCity: extractStringField(chunk, 'fromCity') || 'Karachi',
+        seats: extractNumberField(chunk, 'seats') || 4,
+        transmission: extractStringField(chunk, 'transmission') || 'Automatic',
+        fuelType: extractStringField(chunk, 'fuelType') || 'Petrol',
+        imageUrl: extractStringField(chunk, 'imageUrl'),
+      });
+    }
+  } catch {
+    // Graceful empty fallback if catalog file cannot be read
+  }
+  return vehicles;
+}
+
+function loadCitiesCatalog(): string[] {
+  try {
+    const mockPath = path.resolve(process.cwd(), 'src/data/mockData.ts');
+    const content = fs.readFileSync(mockPath, 'utf-8');
+    const citiesMatch = content.match(/export const PAKISTANI_CITIES[^=]*=\s*\[([\s\S]*?)\];/);
+    if (!citiesMatch) return [];
+    const matches = citiesMatch[1].matchAll(/["']([^"']+)["']/g);
+    return Array.from(matches, (m) => m[1]).filter((c) => c && c !== 'All Cities');
+  } catch {
+    return [];
+  }
+}
+
+const FLEET_CATALOG = loadFleetCatalog();
+const CITIES_CATALOG = loadCitiesCatalog();
 const LOCKED_FLEET_RATES = loadLockedFleetRates();
+
+function filterCatalog(
+  items: CatalogVehicle[],
+  opts: { category?: string; city?: string; search?: string }
+): CatalogVehicle[] {
+  const cat = (opts.category || '').trim().toLowerCase();
+  const city = (opts.city || '').trim().toLowerCase();
+  const q = (opts.search || '').trim().toLowerCase();
+  return items.filter((v) => {
+    if (cat && cat !== 'all' && v.category.toLowerCase() !== cat) return false;
+    if (city && city !== 'all cities' && v.fromCity.toLowerCase() !== city) return false;
+    if (q) {
+      const hay = `${v.name} ${v.variant} ${v.make} ${v.category} ${v.fromCity}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+const GRAPHQL_SCHEMA = buildSchema(`
+  type Vehicle {
+    id: ID!
+    name: String!
+    variant: String!
+    make: String!
+    category: String!
+    dailyRate: Int!
+    tenHourRate: Int!
+    priceDisplay: String!
+    rateType: String!
+    fromCity: String!
+    seats: Int!
+    transmission: String!
+    fuelType: String!
+    imageUrl: String!
+  }
+
+  type ApiInfo {
+    name: String!
+    version: String!
+    restBase: String!
+    graphqlEndpoint: String!
+    frontend: String!
+    backend: String!
+    database: String!
+    contactEmail: String!
+    contactPhone: String!
+    totalVehicles: Int!
+    totalCities: Int!
+  }
+
+  type Query {
+    apiInfo: ApiInfo!
+    fleet(category: String, city: String, search: String): [Vehicle!]!
+    vehicle(id: ID!): Vehicle
+    cities: [String!]!
+  }
+`);
+
+const GRAPHQL_ROOT = {
+  apiInfo: () => ({
+    name: 'PAK E DRIVE Production API',
+    version: '2.4.0',
+    restBase: '/api/v1',
+    graphqlEndpoint: '/api/graphql',
+    frontend: 'HTML5, CSS3, TypeScript, React 19, Tailwind CSS',
+    backend: 'Node.js (Express), REST API & GraphQL',
+    database: 'Cloud Firestore (NoSQL) + Offline IndexedDB/Local Cache',
+    contactEmail: 'pakedrive322@gmail.com',
+    contactPhone: '+92 315 2292493',
+    totalVehicles: FLEET_CATALOG.length,
+    totalCities: CITIES_CATALOG.length,
+  }),
+  fleet: (args: { category?: string; city?: string; search?: string }) =>
+    filterCatalog(FLEET_CATALOG, args),
+  vehicle: (args: { id: string }) =>
+    FLEET_CATALOG.find((v) => v.id === args.id) || null,
+  cities: () => CITIES_CATALOG,
+};
 
 const SERVER_PROMOS: Record<
   string,
@@ -81,6 +237,7 @@ const SERVER_PROMOS: Record<
   EID20: { discountType: 'percent', discountValue: 20, maxDiscount: 8000 },
   PAKDAY14: { discountType: 'percent', discountValue: 14, maxDiscount: 5000 },
   RAMZAN15: { discountType: 'percent', discountValue: 15, maxDiscount: 4500 },
+  WEDDING10: { discountType: 'percent', discountValue: 10, maxDiscount: 5000 },
   WINTER10: { discountType: 'percent', discountValue: 10, maxDiscount: 4000 },
   WAPSI500: { discountType: 'flat', discountValue: 500, minSubtotal: 4000 },
 };
@@ -188,6 +345,78 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, service: 'pak-e-drive-api' });
+  });
+
+  // Production REST v1 API
+  app.get('/api/v1/health', (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      service: 'pak-e-drive-api',
+      version: '2.4.0',
+      uptimeSeconds: Math.floor(process.uptime()),
+      endpoints: {
+        rest: ['/api/v1/health', '/api/v1/fleet', '/api/v1/fleet/:id', '/api/v1/cities', '/api/booking-verify'],
+        graphql: '/api/graphql',
+      },
+      stack: {
+        frontend: ['HTML5', 'CSS3', 'TypeScript', 'React 19', 'Tailwind CSS'],
+        backend: ['Node.js', 'Express', 'REST API', 'GraphQL'],
+        database: ['Cloud Firestore'],
+      },
+      support: {
+        email: 'pakedrive322@gmail.com',
+        phone: '+92 315 2292493',
+      },
+    });
+  });
+
+  app.get('/api/v1/fleet', createRateLimiter('fleet-read', 60, 60_000), (req: Request, res: Response) => {
+    const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+    const city = typeof req.query.city === 'string' ? req.query.city : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const data = filterCatalog(FLEET_CATALOG, { category, city, search });
+    res.json({ count: data.length, data });
+  });
+
+  app.get('/api/v1/fleet/:id', createRateLimiter('fleet-read', 60, 60_000), (req: Request, res: Response) => {
+    const vehicle = FLEET_CATALOG.find((v) => v.id === req.params.id);
+    if (!vehicle) {
+      res.status(404).json({ error: 'Vehicle not found.' });
+      return;
+    }
+    res.json({ data: vehicle });
+  });
+
+  app.get('/api/v1/cities', createRateLimiter('cities-read', 60, 60_000), (_req: Request, res: Response) => {
+    res.json({ count: CITIES_CATALOG.length, data: CITIES_CATALOG });
+  });
+
+  // Real Spec-Compliant GraphQL Endpoint
+  app.post('/api/graphql', createRateLimiter('graphql', 40, 60_000), async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as { query?: unknown; variables?: unknown; operationName?: unknown };
+      const source = typeof body.query === 'string' ? body.query.trim() : '';
+      if (!source || source.length > 4000) {
+        res.status(400).json({ errors: [{ message: 'A valid GraphQL query string is required (max 4000 chars).' }] });
+        return;
+      }
+      const variableValues =
+        body.variables && typeof body.variables === 'object' && !Array.isArray(body.variables)
+          ? (body.variables as Record<string, unknown>)
+          : undefined;
+      const operationName = typeof body.operationName === 'string' ? body.operationName : undefined;
+
+      const result = await graphql({
+        schema: GRAPHQL_SCHEMA,
+        source,
+        rootValue: GRAPHQL_ROOT,
+        variableValues,
+        operationName,
+      });
+      res.status(result.errors?.length ? 400 : 200).json(result);
+    } catch {
+      res.status(500).json({ errors: [{ message: 'Unable to execute GraphQL query right now.' }] });
+    }
   });
 
   // Server-side fare verification & HMAC-SHA256 tamper-evident booking receipt signing
@@ -329,7 +558,7 @@ Our verified client rates:
 - Bullet Proof Land Cruiser V8 B6+: Rs. 90,000 / 12h
 We operate nationwide: Karachi, Lahore, Islamabad, Rawalpindi, Peshawar, Quetta, Multan, Faisalabad, and 48+ cities.
 Chauffeur duty: 10 hours in city (food complimentary). Outstation overnight stay allowance: Rs. 2,000/night.
-Always be polite, courteous in Pakistani hospitality tone, and mention our 24/7 WhatsApp helpline (+92 315 2292493).`,
+Always be polite, courteous in Pakistani hospitality tone, and mention our 24/7 WhatsApp helpline (+92 315 2292493) and official email (pakedrive322@gmail.com).`,
             },
           });
 

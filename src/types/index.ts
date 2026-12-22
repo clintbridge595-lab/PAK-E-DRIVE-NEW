@@ -73,6 +73,10 @@ export interface Booking {
   pickupOtp?: string;
   securityHash?: string;
   specialNote?: string;
+  reviewedAt?: number;
+  customerRating?: number;
+  driverRatingGiven?: number;
+  carConditionRatingGiven?: number;
 }
 
 export interface UserProfile {
@@ -158,6 +162,10 @@ export interface Review {
   comment: string;
   dateText: string;
   verifiedTrip: boolean;
+  bookingId?: string;
+  driverName?: string;
+  carConditionRating?: number;
+  tags?: string[];
 }
 
 export interface NotificationItem {

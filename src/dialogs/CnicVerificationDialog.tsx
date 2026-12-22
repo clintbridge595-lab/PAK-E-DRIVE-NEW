@@ -4,8 +4,7 @@ import { auth, firestore } from '../lib/firebase';
 import {
   uploadStorageFile,
   clampString,
-  sanitizeFirestoreId,
-  formatGoogleAuthError
+  sanitizeFirestoreId
 } from '../firebase';
 import { postApiJson } from '../lib/api';
 import { useApp } from '../context/AppContext';
@@ -109,8 +108,7 @@ export const CnicVerificationDialog: React.FC<CnicVerificationDialogProps> = ({ 
     userProfile,
     myVerification,
     completeIdentityVerification,
-    ensureUserDoc,
-    signInWithGoogle
+    ensureUserDoc
   } = useApp();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -146,7 +144,6 @@ export const CnicVerificationDialog: React.FC<CnicVerificationDialogProps> = ({ 
   const [visionResult, setVisionResult] = useState<DriverVerificationResult | null>(null);
   const [submittedStatus, setSubmittedStatus] = useState<'Pending Admin Approval' | null>(null);
   const [submissionId, setSubmissionId] = useState<string>('');
-  const [isAuthLoading, setIsAuthLoading] = useState(false);
 
   const stopCamera = () => {
     if (streamRef.current) {
@@ -284,18 +281,6 @@ export const CnicVerificationDialog: React.FC<CnicVerificationDialogProps> = ({ 
     setStep(3);
   };
 
-  const handleGoogleSignIn = async () => {
-    setStepError(null);
-    setIsAuthLoading(true);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      setStepError(formatGoogleAuthError(err));
-    } finally {
-      setIsAuthLoading(false);
-    }
-  };
-
   const handleVerifyAndSubmit = async () => {
     setStepError(null);
     setVisionResult(null);
@@ -314,10 +299,6 @@ export const CnicVerificationDialog: React.FC<CnicVerificationDialogProps> = ({ 
     }
 
     const currentUser = auth.currentUser;
-    if (!currentUser) {
-      setStepError('Please sign in with Google so we can securely submit your verification.');
-      return;
-    }
 
     setIsVerifying(true);
     try {
@@ -366,66 +347,71 @@ export const CnicVerificationDialog: React.FC<CnicVerificationDialogProps> = ({ 
         return;
       }
 
-      const verifId = sanitizeFirestoreId(`verif_${currentUser.uid}_${Date.now()}`, 'verif');
+      const verifId = sanitizeFirestoreId(
+        `verif_${currentUser?.uid || 'local'}_${Date.now()}`,
+        'verif'
+      );
 
-      const tryUpload = async (photo: CapturedPhoto, slot: string) => {
-        try {
-          const url = await uploadStorageFile(
-            `driver_verifications/${currentUser.uid}/${verifId}_${slot}.jpg`,
-            photo.file
-          );
-          return clampString(url, 150000);
-        } catch {
-          return clampString(photo.previewDataUrl || photo.dataUrl, 145000);
-        }
-      };
+      if (currentUser) {
+        const tryUpload = async (photo: CapturedPhoto, slot: string) => {
+          try {
+            const url = await uploadStorageFile(
+              `driver_verifications/${currentUser.uid}/${verifId}_${slot}.jpg`,
+              photo.file
+            );
+            return clampString(url, 150000);
+          } catch {
+            return clampString(photo.previewDataUrl || photo.dataUrl, 145000);
+          }
+        };
 
-      const [cnicFrontUrl, cnicBackUrl, licenseFrontUrl, licenseBackUrl, selfieUrl] =
-        await Promise.all([
-          tryUpload(cnicFront, 'cnic_front'),
-          tryUpload(cnicBack, 'cnic_back'),
-          tryUpload(licenseFront, 'license_front'),
-          tryUpload(licenseBack, 'license_back'),
-          tryUpload(selfiePhoto, 'selfie')
-        ]);
+        const [cnicFrontUrl, cnicBackUrl, licenseFrontUrl, licenseBackUrl, selfieUrl] =
+          await Promise.all([
+            tryUpload(cnicFront, 'cnic_front'),
+            tryUpload(cnicBack, 'cnic_back'),
+            tryUpload(licenseFront, 'license_front'),
+            tryUpload(licenseBack, 'license_back'),
+            tryUpload(selfiePhoto, 'selfie')
+          ]);
 
-      await ensureUserDoc(currentUser);
+        await ensureUserDoc(currentUser);
 
-      const cleanFlags = aiResult.flags
-        .slice(0, 15)
-        .map((f) => clampString(f, 200))
-        .filter(Boolean);
+        const cleanFlags = aiResult.flags
+          .slice(0, 15)
+          .map((f) => clampString(f, 200))
+          .filter(Boolean);
 
-      await setDoc(doc(firestore, 'driverVerifications', verifId), {
-        id: verifId,
-        userId: currentUser.uid,
-        fullName: clampString(fullName.trim(), 100, 'Driver Applicant'),
-        cnicNumber: cnicInput.trim(),
-        cnicExpiryDate: clampString(cnicExpiry, 30),
-        licenseNumber: clampString(licenseInput.trim(), 50),
-        licenseExpiryDate: clampString(licenseExpiry, 30),
-        cnicFrontUrl,
-        cnicBackUrl,
-        licenseFrontUrl,
-        licenseBackUrl,
-        selfieUrl,
-        aiIsClear: aiResult.isClear,
-        aiIsValid: aiResult.isValid,
-        aiIsNotExpired: aiResult.isNotExpired,
-        aiDetailsMatch: aiResult.detailsMatch,
-        aiExtractedCnic: clampString(aiResult.extractedCnic, 30),
-        aiExtractedCnicExpiry: clampString(aiResult.extractedCnicExpiry, 30),
-        aiExtractedLicenseNumber: clampString(aiResult.extractedLicenseNumber, 50),
-        aiExtractedLicenseExpiry: clampString(aiResult.extractedLicenseExpiry, 30),
-        aiFaceMatchConfirmed: aiResult.faceMatchConfirmed,
-        aiFaceMatchNote: clampString(aiResult.faceMatchNote, 300),
-        aiFlags: cleanFlags,
-        aiSummary: clampString(aiResult.summary, 600, 'AI Pre-Check completed. Pending Admin Approval.'),
-        status: 'Pending Admin Approval',
-        submittedAtMs: Date.now(),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
+        await setDoc(doc(firestore, 'driverVerifications', verifId), {
+          id: verifId,
+          userId: currentUser.uid,
+          fullName: clampString(fullName.trim(), 100, 'Driver Applicant'),
+          cnicNumber: cnicInput.trim(),
+          cnicExpiryDate: clampString(cnicExpiry, 30),
+          licenseNumber: clampString(licenseInput.trim(), 50),
+          licenseExpiryDate: clampString(licenseExpiry, 30),
+          cnicFrontUrl,
+          cnicBackUrl,
+          licenseFrontUrl,
+          licenseBackUrl,
+          selfieUrl,
+          aiIsClear: aiResult.isClear,
+          aiIsValid: aiResult.isValid,
+          aiIsNotExpired: aiResult.isNotExpired,
+          aiDetailsMatch: aiResult.detailsMatch,
+          aiExtractedCnic: clampString(aiResult.extractedCnic, 30),
+          aiExtractedCnicExpiry: clampString(aiResult.extractedCnicExpiry, 30),
+          aiExtractedLicenseNumber: clampString(aiResult.extractedLicenseNumber, 50),
+          aiExtractedLicenseExpiry: clampString(aiResult.extractedLicenseExpiry, 30),
+          aiFaceMatchConfirmed: aiResult.faceMatchConfirmed,
+          aiFaceMatchNote: clampString(aiResult.faceMatchNote, 300),
+          aiFlags: cleanFlags,
+          aiSummary: clampString(aiResult.summary, 600, 'AI Pre-Check completed. Pending Admin Approval.'),
+          status: 'Pending Admin Approval',
+          submittedAtMs: Date.now(),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
 
       completeIdentityVerification(
         cnicInput.trim(),
@@ -723,22 +709,6 @@ export const CnicVerificationDialog: React.FC<CnicVerificationDialogProps> = ({ 
           </div>
         ) : !shouldShowExistingSummary ? (
           <div className="space-y-3 text-xs">
-            {!auth.currentUser && (
-              <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 space-y-2">
-                <p className="font-bold text-indigo-900">
-                  Sign in with Google to submit driver verification
-                </p>
-                <button
-                  type="button"
-                  onClick={handleGoogleSignIn}
-                  disabled={isAuthLoading}
-                  className="w-full py-2 px-3 rounded-lg bg-[#5038ED] hover:bg-[#3B20D0] text-white font-bold flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  {isAuthLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{isAuthLoading ? 'Connecting...' : 'Sign in with Google'}</span>
-                </button>
-              </div>
-            )}
 
             {step === 1 && (
               <div className="space-y-3">

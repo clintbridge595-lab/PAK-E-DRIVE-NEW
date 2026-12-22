@@ -19,7 +19,8 @@ import {
   Compass,
   HelpCircle,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Tag
 } from 'lucide-react';
 import { PAKISTAN_FAQS } from '../data/pakistanFaqsAndPromos';
 
@@ -33,6 +34,8 @@ export const HomeScreen: React.FC = () => {
     setShowDriverPartnerDialog,
     setShowLiveTracking,
     setShowFaqSupport,
+    setShowPromoVouchers,
+    activePromoCode,
     setBookingCar,
     setDetailCar,
     setActiveTab
@@ -281,6 +284,38 @@ export const HomeScreen: React.FC = () => {
             </div>
           </div>
         )}
+
+        {/* 2b. PAKISTANI FESTIVAL VOUCHERS & PROMO CODES */}
+        <button
+          type="button"
+          onClick={() => setShowPromoVouchers(true)}
+          className="w-full text-left bg-gradient-to-r from-emerald-700 via-teal-700 to-[#132238] rounded-2xl p-3.5 text-white shadow-md hover:shadow-lg transition-all flex items-center justify-between gap-3 cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+              <Tag className="w-5 h-5 text-amber-300" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
+                  Eid • Azadi • Ramzan • Shadi
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm font-black truncate">
+                {activePromoCode
+                  ? `Voucher Active: ${activePromoCode}`
+                  : 'Save up to 20% with Festival Vouchers'}
+              </p>
+              <p className="text-[10px] text-emerald-100 truncate">
+                Codes: EID20 • PAKDAY14 • RAMZAN15 • WEDDING10
+              </p>
+            </div>
+          </div>
+          <span className="px-3 py-1.5 rounded-xl bg-white text-emerald-900 text-[11px] font-black shrink-0 flex items-center gap-1">
+            <span>Offers</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </span>
+        </button>
 
         {/* 3. "TOP BRANDS" CATEGORY SECTION (Reference Image Style) */}
         <div className="space-y-3">

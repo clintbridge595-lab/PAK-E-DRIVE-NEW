@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { formatGoogleAuthError } from '../firebase';
+import {
+  OFFICIAL_EMAIL,
+  OFFICIAL_PHONE_DISPLAY,
+  OFFICIAL_TEL_URL,
+  buildWhatsAppUrl
+} from '../utils/security';
 import {
   ShieldCheck,
   CreditCard,
@@ -10,24 +15,24 @@ import {
   Info,
   LogOut,
   Edit3,
-  Code2,
   Navigation,
   CloudCheck,
-  Loader2,
   AlertCircle,
   ClipboardCheck,
-  HelpCircle
+  HelpCircle,
+  UserCheck,
+  Phone,
+  Mail,
+  MessageCircle
 } from 'lucide-react';
 
 export const ProfileScreen: React.FC = () => {
   const {
     userProfile,
-    firebaseUser,
     isAdmin,
     myVerification,
     driverVerifications,
     isFirebaseSynced,
-    signInWithGoogle,
     language,
     setLanguage,
     setShowDriverPartnerDialog,
@@ -35,7 +40,6 @@ export const ProfileScreen: React.FC = () => {
     setShowVerificationDialog,
     setShowAdminPanel,
     setShowLiveTracking,
-    setShowBuildLogAnalyzer,
     setShowPrivacyPolicy,
     setShowAboutApp,
     setShowFaqSupport,
@@ -52,8 +56,6 @@ export const ProfileScreen: React.FC = () => {
   const [editCity, setEditCity] = useState(userProfile.city ?? '');
   const [editAddress, setEditAddress] = useState(userProfile.address ?? '');
 
-  const [googleLoading, setGoogleLoading] = useState(false);
-  const [googleError, setGoogleError] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<'logout' | 'delete' | null>(null);
 
   useEffect(() => {
@@ -62,18 +64,6 @@ export const ProfileScreen: React.FC = () => {
     setEditCity(userProfile.city ?? '');
     setEditAddress(userProfile.address ?? '');
   }, [userProfile]);
-
-  const handleGoogleConnect = async () => {
-    setGoogleError(null);
-    setGoogleLoading(true);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      setGoogleError(formatGoogleAuthError(err));
-    } finally {
-      setGoogleLoading(false);
-    }
-  };
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,55 +78,27 @@ export const ProfileScreen: React.FC = () => {
 
   return (
     <div className="pb-24 px-3 sm:px-4 max-w-3xl mx-auto space-y-4 pt-2">
-      {/* Cloud Sync / Google Auth Banner */}
-      {!firebaseUser ? (
+      {/* Simple Login Banner (when not logged in) */}
+      {!userProfile.isLoggedIn ? (
         <div className="bg-white rounded-2xl border border-indigo-200 p-4 shadow-xs space-y-2.5">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h4 className="text-sm font-bold text-gray-900">
-                Sign in for Cloud Backup & Real-Time Sync
+                Simple Customer Login
               </h4>
               <p className="text-xs text-gray-500 mt-0.5">
-                Link your Google account to save bookings, reviews, and driver verifications across devices.
+                Enter your name, mobile number &amp; CNIC to manage bookings quickly. Every booking dispatches directly to WhatsApp {OFFICIAL_PHONE_DISPLAY}.
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={handleGoogleConnect}
-            disabled={googleLoading}
-            className="w-full py-2.5 px-4 rounded-xl bg-[#132238] hover:bg-black text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+            onClick={() => setShowAuthDialog(true)}
+            className="w-full py-2.5 px-4 rounded-xl bg-[#5038ED] hover:bg-[#3f27d4] text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
           >
-            {googleLoading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="#4285F4"
-                  d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
-                />
-              </svg>
-            )}
-            <span>{googleLoading ? 'Connecting...' : 'Sign in with Google'}</span>
+            <UserCheck className="w-4 h-4 shrink-0" />
+            <span>Login / Create Profile</span>
           </button>
-          {googleError && (
-            <div className="flex items-start gap-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-700">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{googleError}</span>
-            </div>
-          )}
         </div>
       ) : null}
 
@@ -144,25 +106,20 @@ export const ProfileScreen: React.FC = () => {
       <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-xs">
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-3">
-            {firebaseUser?.photoURL ? (
-              <img
-                src={firebaseUser.photoURL}
-                alt={userProfile.name || 'Profile'}
-                className="w-14 h-14 rounded-full object-cover border border-gray-200"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <div className="w-14 h-14 rounded-full bg-[#132238] text-white flex items-center justify-center font-bold text-xl">
-                {userProfile.name ? userProfile.name.charAt(0).toUpperCase() : 'M'}
-              </div>
-            )}
+            <div className="w-14 h-14 rounded-full bg-[#132238] text-white flex items-center justify-center font-bold text-xl">
+              {userProfile.name ? userProfile.name.charAt(0).toUpperCase() : 'M'}
+            </div>
             <div>
               <h3 className="text-base font-bold text-gray-900 leading-tight">
                 {userProfile.name || 'Guest Member'}
               </h3>
               <p className="text-xs text-gray-500 mt-0.5">
-                {userProfile.phone || '+92 315 2292493'}
-                {firebaseUser?.email ? ` • ${firebaseUser.email}` : ''}
+                {userProfile.phone || OFFICIAL_PHONE_DISPLAY}
+                {userProfile.email &&
+                userProfile.email !== 'member@pakedrive.pk' &&
+                userProfile.email !== 'mehdi.raza@pakedrive.pk'
+                  ? ` • ${userProfile.email}`
+                  : ''}
               </p>
               <div className="flex flex-wrap items-center gap-1.5 mt-1">
                 {(() => {
@@ -482,22 +439,6 @@ export const ProfileScreen: React.FC = () => {
             Gateways
           </span>
         </button>
-
-        <button
-          onClick={() => setShowBuildLogAnalyzer(true)}
-          className="w-full flex items-center justify-between p-3 rounded-xl hover:bg-gray-50 transition-colors text-left"
-        >
-          <div className="flex items-center gap-3">
-            <Code2 className="w-5 h-5 text-purple-600" />
-            <div>
-              <p className="text-xs font-bold text-gray-900">AI Build Log Diagnostics</p>
-              <p className="text-[11px] text-gray-500">Root-cause and auto-fix analyzer</p>
-            </div>
-          </div>
-          <span className="text-xs font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded">
-            Diagnostics
-          </span>
-        </button>
       </div>
 
       {/* Legal & App Details */}
@@ -536,13 +477,51 @@ export const ProfileScreen: React.FC = () => {
         </button>
       </div>
 
+      {/* Official Support & Dispatch Contact Card */}
+      <div className="bg-white rounded-2xl border border-emerald-200 p-4 shadow-xs space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-extrabold text-gray-900">Official Helpline &amp; Dispatch</p>
+            <p className="text-[11px] text-gray-500">Direct WhatsApp bookings &amp; 24/7 customer care</p>
+          </div>
+          <span className="text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
+            24/7
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+          <a
+            href={buildWhatsAppUrl('Assalam-o-Alaikum PAK E DRIVE! I want to book a car.')}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition-colors"
+          >
+            <MessageCircle className="w-4 h-4 shrink-0" />
+            <span className="truncate">WhatsApp: {OFFICIAL_PHONE_DISPLAY}</span>
+          </a>
+          <a
+            href={OFFICIAL_TEL_URL}
+            className="flex items-center gap-2 p-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-900 font-bold transition-colors"
+          >
+            <Phone className="w-4 h-4 text-[#132238] shrink-0" />
+            <span className="truncate">Call: {OFFICIAL_PHONE_DISPLAY}</span>
+          </a>
+        </div>
+        <a
+          href={`mailto:${OFFICIAL_EMAIL}`}
+          className="flex items-center gap-2 p-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-xs font-bold transition-colors"
+        >
+          <Mail className="w-4 h-4 text-[#5038ED] shrink-0" />
+          <span className="truncate">{OFFICIAL_EMAIL}</span>
+        </a>
+      </div>
+
       {/* Account Switch & Logout */}
       <div className="pt-2 flex flex-col gap-2">
         <button
           onClick={() => setShowAuthDialog(true)}
-          className="w-full py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold transition-colors"
+          className="w-full py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold transition-colors cursor-pointer"
         >
-          Edit Account / Switch Google or CNIC
+          Edit Account / Login Details
         </button>
 
         {confirmAction === 'logout' ? (

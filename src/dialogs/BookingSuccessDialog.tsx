@@ -1,6 +1,14 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Booking } from '../types';
-import { maskCnic, generateBookingOtp } from '../utils/security';
+import {
+  maskCnic,
+  generateBookingOtp,
+  OFFICIAL_EMAIL,
+  OFFICIAL_PHONE_DISPLAY,
+  OFFICIAL_TEL_URL,
+  buildWhatsAppUrl,
+  buildMailtoUrl
+} from '../utils/security';
 import confetti from 'canvas-confetti';
 import {
   CheckCircle2,
@@ -14,6 +22,7 @@ import {
   MessageCircle,
   Lock,
   Navigation,
+  Mail,
   X
 } from 'lucide-react';
 
@@ -73,13 +82,24 @@ export const BookingSuccessDialog: React.FC<BookingSuccessDialogProps> = ({
     `Security Hash: ${securityTag}`,
     `Pickup PIN: ${pickupOtp} (share with driver at pickup)`,
     `Vehicle: ${booking.carName}`,
+    `Service Type: ${booking.tripType}`,
     `Route: ${booking.pickupCity} → ${booking.dropCity}`,
-    `Pickup: ${booking.pickupAddress}`,
+    `Pickup Address: ${booking.pickupAddress}`,
+    `Drop Address: ${booking.dropAddress}`,
     `Schedule: ${booking.dateText} at ${booking.timeText}`,
-    `Fare: Rs. ${booking.totalEstimatedPrice.toLocaleString()}`,
+    `Duration: ${booking.rentalDurationText}`,
+    `Locked Total Fare: Rs. ${booking.totalEstimatedPrice.toLocaleString()}`,
+    booking.promoCode && booking.discountAmount
+      ? `Promo Applied: ${booking.promoCode} (-Rs. ${booking.discountAmount.toLocaleString()})`
+      : null,
+    `Passenger Name: ${booking.customerName}`,
+    `Passenger Phone: ${booking.customerPhone}`,
     `Passenger CNIC: ${maskedCnic}`,
-    `Chauffeur: ${booking.driverName} (${booking.vehiclePlateNumber})`
-  ].join('\n');
+    booking.specialNote ? `Special Notes: ${booking.specialNote}` : null,
+    `Assigned Chauffeur: ${booking.driverName} (${booking.vehiclePlateNumber})`
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const handleCopy = async () => {
     try {
@@ -91,9 +111,13 @@ export const BookingSuccessDialog: React.FC<BookingSuccessDialogProps> = ({
     }
   };
 
-  const whatsappUrl = `https://wa.me/923152292493?text=${encodeURIComponent(
-    `Assalam-o-Alaikum PAK E DRIVE!\nPlease confirm dispatch for my verified booking:\n${receiptText}`
-  )}`;
+  const whatsappUrl = buildWhatsAppUrl(
+    `Assalam-o-Alaikum PAK E DRIVE!\nPlease confirm dispatch for my new booking:\n\n${receiptText}`
+  );
+  const mailtoUrl = buildMailtoUrl(
+    `PAK E DRIVE Booking ${booking.id} — ${booking.carName}`,
+    `Assalam-o-Alaikum PAK E DRIVE,\n\nPlease confirm dispatch for my booking:\n\n${receiptText}`
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm">
@@ -248,25 +272,45 @@ export const BookingSuccessDialog: React.FC<BookingSuccessDialogProps> = ({
             </div>
           </div>
 
-          {/* Action Buttons */}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-            >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? 'Pass Copied' : 'Copy Pass'}</span>
-            </button>
+          {/* Primary WhatsApp Dispatch Action */}
+          <div className="space-y-2">
             <a
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+              className="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-colors shadow-lg"
             >
-              <MessageCircle className="w-3.5 h-3.5" />
-              <span>WhatsApp Dispatch</span>
+              <MessageCircle className="w-4 h-4 shrink-0" />
+              <span>Send Booking on WhatsApp ({OFFICIAL_PHONE_DISPLAY})</span>
             </a>
+
+            <div className="grid grid-cols-2 gap-2">
+              <a
+                href={mailtoUrl}
+                className="py-2.5 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Mail className="w-3.5 h-3.5 text-[#5038ED] shrink-0" />
+                <span className="truncate">Email Booking</span>
+              </a>
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copied ? 'Pass Copied' : 'Copy Pass'}</span>
+              </button>
+            </div>
+
+            <div className="text-center text-[10px] text-gray-500 pt-0.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
+              <a href={OFFICIAL_TEL_URL} className="font-semibold text-gray-700 hover:underline">
+                Call {OFFICIAL_PHONE_DISPLAY}
+              </a>
+              <span>•</span>
+              <a href={`mailto:${OFFICIAL_EMAIL}`} className="font-semibold text-[#5038ED] hover:underline">
+                {OFFICIAL_EMAIL}
+              </a>
+            </div>
           </div>
 
           <div className="space-y-2 pt-1">
