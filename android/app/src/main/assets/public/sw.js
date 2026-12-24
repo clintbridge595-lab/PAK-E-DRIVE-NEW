@@ -81,15 +81,15 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "revision": "1872c500de691dce40960bb85481de07"
   }, {
     "url": "index.html",
-    "revision": "0b60e39b15d2fa0955fc8ee8e468ce04"
+    "revision": "ecf027d316129e8efda5a950175051d9"
   }, {
-    "url": "assets/web-C-1MTdcO.js",
+    "url": "assets/web-Cv5s99N6.js",
     "revision": null
   }, {
-    "url": "assets/index-DQ1iqbs5.js",
+    "url": "assets/index-C8Ai7xBu.js",
     "revision": null
   }, {
-    "url": "assets/index-D5kDBkQn.css",
+    "url": "assets/index-6JFCtvDU.css",
     "revision": null
   }, {
     "url": "apple-touch-icon.png",
@@ -111,6 +111,8 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "revision": "648f4fcf84a6dc31a52055dcf082b7c9"
   }], {});
   workbox.cleanupOutdatedCaches();
-  workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html")));
+  workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html"), {
+    denylist: [/^\/api\//]
+  }));
 
 }));

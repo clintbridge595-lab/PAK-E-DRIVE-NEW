@@ -43,6 +43,7 @@ export const ProfileScreen: React.FC = () => {
     setShowPrivacyPolicy,
     setShowAboutApp,
     setShowFaqSupport,
+    setShowRoleGate,
     setPaymentCar,
     fleet,
     logout,
@@ -364,10 +365,10 @@ export const ProfileScreen: React.FC = () => {
             <ClipboardCheck className="w-5 h-5 text-[#132238]" />
             <div>
               <p className="text-xs font-bold text-gray-900">
-                Admin / cPanel — Driver Verifications
+                Admin cPanel — Full Management
               </p>
               <p className="text-[11px] text-gray-500">
-                Review pending driver documents, AI flags & approve/reject
+                Password login • View drivers, customers, bookings &amp; payments
               </p>
             </div>
           </div>
@@ -386,10 +387,26 @@ export const ProfileScreen: React.FC = () => {
             }
             return (
               <span className="text-xs font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
-                cPanel
+                Password
               </span>
             );
           })()}
+        </button>
+
+        <button
+          onClick={() => setShowRoleGate(true)}
+          className="w-full flex items-center justify-between p-3 rounded-xl hover:bg-indigo-50 transition-colors text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-3">
+            <UserCheck className="w-5 h-5 text-[#5038ED]" />
+            <div>
+              <p className="text-xs font-bold text-gray-900">Register / Switch Role</p>
+              <p className="text-[11px] text-gray-500">Customer CNIC entry or Driver / Car Owner portal</p>
+            </div>
+          </div>
+          <span className="text-xs font-bold text-[#5038ED] bg-indigo-50 px-2 py-0.5 rounded">
+            Open
+          </span>
         </button>
 
         <button

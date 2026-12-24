@@ -29,7 +29,8 @@ import {
   completeCustomTabTokenSignIn,
   signOutFirebase
 } from '../firebase';
-import { postApiJson } from '../lib/api';
+import { getApiJson, postApiJson } from '../lib/api';
+import { recordLocalBooking } from '../utils/adminLocalStore';
 import { PAKISTAN_PROMO_CODES } from '../data/pakistanFaqsAndPromos';
 import {
   Car,
@@ -92,6 +93,7 @@ interface AppContextType {
   showCitySelector: boolean;
   reviewingBooking: Booking | null;
   showPromoVouchers: boolean;
+  showRoleGate: boolean;
   activePromoCode: string | null;
 
   // Setters & Actions
@@ -117,6 +119,7 @@ interface AppContextType {
   setShowCitySelector: (show: boolean) => void;
   setReviewingBooking: (booking: Booking | null) => void;
   setShowPromoVouchers: (show: boolean) => void;
+  setShowRoleGate: (show: boolean) => void;
   setActivePromoCode: (code: string | null) => void;
 
   // Business & Firebase logic
@@ -127,6 +130,7 @@ interface AppContextType {
   completeBooking: (id: string) => void;
   submitBookingReview: (bookingId: string, review: Review) => void;
   addPartnerCar: (car: Car) => void;
+  deletePartnerCar: (carId: string) => void;
   addReview: (review: Review) => void;
   loginUser: (name: string, phone: string, email?: string, cnic?: string) => void;
   registerClient: (name: string, phone: string, email: string, cnic: string) => void;
@@ -250,10 +254,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {}
     return [];
   });
+  const [serverPartnerCars, setServerPartnerCars] = useState<Car[]>([]);
   const partnerRateMigratedRef = useRef<boolean>(false);
   const partnerCarsOwnerRef = useRef<Record<string, string>>({});
   const firestoreNotifIdsRef = useRef<Set<string>>(new Set());
-  const fleet: Car[] = [...partnerCars, ...INITIAL_FLEET];
+  const mergedPartnerCars = Array.from(
+    new Map([...partnerCars, ...serverPartnerCars].map((car) => [car.id, car])).values()
+  );
+  const fleet: Car[] = [...mergedPartnerCars, ...INITIAL_FLEET];
 
   // 2. Bookings State
   const [bookings, setBookings] = useState<Booking[]>(() => {
@@ -364,6 +372,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [showCitySelector, setShowCitySelector] = useState<boolean>(false);
   const [reviewingBooking, setReviewingBooking] = useState<Booking | null>(null);
   const [showPromoVouchers, setShowPromoVouchers] = useState<boolean>(false);
+  const [showRoleGate, setShowRoleGate] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('pakedrive_role_onboarded_v2') !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [activePromoCode, setActivePromoCodeState] = useState<string | null>(() => {
     try {
       return localStorage.getItem('pakedrive_active_promo') || null;
@@ -564,6 +579,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
   }, [firebaseUser, ensureUserDoc]);
+
+  // Load server-registered partner vehicles (non-Google driver/owner submissions)
+  useEffect(() => {
+    let active = true;
+    getApiJson<{ count?: number; data?: Car[] }>('/api/partner-cars')
+      .then((res) => {
+        if (!active || !Array.isArray(res?.data)) return;
+        setServerPartnerCars(res.data);
+      })
+      .catch(() => {
+        // Offline or unavailable: keep local & Firestore fleet active
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Public Firestore listeners (partnerVehicles & reviews — zero PII)
   useEffect(() => {
@@ -990,6 +1021,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setNotifications((prev) => [newNotif, ...prev]);
 
+    // Mirror booking to local & server registries so Admin cPanel shows all bookings & payments
+    recordLocalBooking(normalizedBooking);
+    postApiJson('/api/registrations/booking', normalizedBooking).catch(() => {});
+
     const currentUser = auth.currentUser;
     if (currentUser && options?.skipFirestoreWrite) {
       const notifPath = `users/${currentUser.uid}/notifications/${notifId}`;
@@ -1209,6 +1244,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           handleFirestoreError(error, OperationType.CREATE, path);
         }
       });
+    }
+  };
+
+  const deletePartnerCar = (carId: string) => {
+    setPartnerCars((prev) => {
+      const next = prev.filter((c) => c.id !== carId);
+      try {
+        localStorage.setItem('pakedrive_custom_cars', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setServerPartnerCars((prev) => prev.filter((c) => c.id !== carId));
+
+    const currentUser = auth.currentUser;
+    if (currentUser && partnerCarsOwnerRef.current[carId] === currentUser.uid) {
+      deleteDoc(doc(db, 'partnerVehicles', carId)).catch(() => {});
     }
   };
 
@@ -1763,6 +1814,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showCitySelector,
         reviewingBooking,
         showPromoVouchers,
+        showRoleGate,
         activePromoCode,
         setSelectedCity,
         setSelectedCategory,
@@ -1786,6 +1838,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setShowCitySelector,
         setReviewingBooking,
         setShowPromoVouchers,
+        setShowRoleGate,
         setActivePromoCode,
         signInWithGoogle,
         ensureUserDoc,
@@ -1794,6 +1847,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         completeBooking,
         submitBookingReview,
         addPartnerCar,
+        deletePartnerCar,
         addReview,
         loginUser,
         registerClient,

@@ -31,7 +31,6 @@ export const HomeScreen: React.FC = () => {
     selectedCity,
     userProfile,
     setShowCitySelector,
-    setShowDriverPartnerDialog,
     setShowLiveTracking,
     setShowFaqSupport,
     setShowPromoVouchers,
@@ -584,30 +583,7 @@ export const HomeScreen: React.FC = () => {
           </div>
         </div>
 
-        {/* 7. DRIVER PARTNER & CAR LISTING BANNER */}
-        <div className="bg-white border border-gray-200/90 rounded-3xl p-4 flex items-center justify-between gap-3 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#5038ED] text-white flex items-center justify-center shrink-0 shadow-sm">
-              <CarIcon className="w-5 h-5" />
-            </div>
-            <div>
-              <h4 className="text-xs sm:text-sm font-bold text-gray-900">
-                Are you a Driver or Car Owner?
-              </h4>
-              <p className="text-[11px] text-gray-500 line-clamp-1">
-                List your vehicle on PAK E DRIVE with identity & license verification
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={() => setShowDriverPartnerDialog(true)}
-            className="shrink-0 bg-[#5038ED] hover:bg-[#4323DF] text-white text-xs font-bold px-3.5 py-2 rounded-xl transition-all shadow-xs cursor-pointer active:scale-95"
-          >
-            Join Portal
-          </button>
-        </div>
-
-        {/* 8. PAKISTAN RENTAL TERMS, FUEL & TOLL TAXES FAQ SECTION */}
+        {/* 7. PAKISTAN RENTAL TERMS, FUEL & TOLL TAXES FAQ SECTION */}
         <div className="bg-white border border-gray-200/90 rounded-3xl p-4 sm:p-5 space-y-3 shadow-xs">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">

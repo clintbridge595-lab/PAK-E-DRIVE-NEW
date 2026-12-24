@@ -9,6 +9,362 @@ const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 const GEMINI_USER_AGENT = 'aistudio-build';
 const BOOKING_SIGNING_KEY = process.env.BOOKING_SIGNING_SECRET || crypto.randomBytes(32).toString('hex');
+const ADMIN_SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const ADMIN_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+const ADMIN_DEFAULT_SALT = 'ped_adm_v1_salt_9f3c2b';
+const ADMIN_DEFAULT_SCRYPT_HEX = 'eaf9c4faecd32ecd25a6d12ed577265bb3f1ce2003b8d36210b4afe3338c854e';
+
+interface RegisteredCustomerRecord {
+  id: string;
+  name: string;
+  phone: string;
+  cnic: string;
+  city: string;
+  createdAtMs: number;
+}
+
+interface DriverRegistrationRecord {
+  id: string;
+  fullName: string;
+  phone: string;
+  cnic: string;
+  cnicExpiry: string;
+  licenseNumber: string;
+  licenseExpiry: string;
+  cnicFrontUrl: string;
+  cnicBackUrl: string;
+  licenseFrontUrl: string;
+  licenseBackUrl: string;
+  selfieUrl: string;
+  carId: string;
+  carName: string;
+  carVariant: string;
+  carMake: string;
+  carCategory: string;
+  carYear: string;
+  plateNumber: string;
+  city: string;
+  seats: number;
+  transmission: string;
+  fuelType: string;
+  tenHourRate: number;
+  carPhotoUrl: string;
+  status: 'Pending Admin Approval' | 'Approved' | 'Rejected';
+  rejectionReason: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+interface BookingRegistryRecord {
+  id: string;
+  carId: string;
+  carName: string;
+  carCategory: string;
+  tripType: string;
+  pickupCity: string;
+  pickupAddress: string;
+  dropCity: string;
+  dropAddress: string;
+  dateText: string;
+  timeText: string;
+  rentalDurationText: string;
+  totalEstimatedPrice: number;
+  advancePaid: number;
+  paymentGateway: string;
+  promoCode: string;
+  discountAmount: number;
+  pickupOtp: string;
+  securityHash: string;
+  customerName: string;
+  customerPhone: string;
+  customerCnic: string;
+  driverName: string;
+  driverPhone: string;
+  vehiclePlateNumber: string;
+  status: 'Requested' | 'Confirmed' | 'Driver Assigned' | 'On the Way' | 'Completed' | 'Cancelled';
+  createdAtMs: number;
+}
+
+interface AdminActivityRecord {
+  id: string;
+  type: 'CUSTOMER_JOINED' | 'DRIVER_JOINED' | 'BOOKING_CREATED' | 'DRIVER_APPROVED' | 'DRIVER_REJECTED' | 'DRIVER_DELETED' | 'CUSTOMER_DELETED' | 'BOOKING_STATUS';
+  title: string;
+  detail: string;
+  createdAtMs: number;
+}
+
+interface AdminRegistryStore {
+  customers: RegisteredCustomerRecord[];
+  drivers: DriverRegistrationRecord[];
+  bookings: BookingRegistryRecord[];
+  activityLog: AdminActivityRecord[];
+}
+
+const REGISTRY_DIR = path.resolve(process.cwd(), '.data');
+const REGISTRY_FILE = path.resolve(REGISTRY_DIR, 'admin_registry.json');
+
+function sanitizeText(raw: unknown, maxLen = 200): string {
+  return String(raw ?? '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/[<>]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function sanitizeImageRef(raw: unknown, maxBytes = 600_000): string {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  if (s.startsWith('/') && !s.startsWith('//') && s.length <= 300) return s;
+  if (/^https?:\/\//i.test(s) && s.length <= 500) return s;
+  if (s.length <= maxBytes && /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(s)) {
+    return s;
+  }
+  return '';
+}
+
+function loadRegistry(): AdminRegistryStore {
+  try {
+    if (!REGISTRY_FILE.startsWith(REGISTRY_DIR + path.sep)) {
+      return { customers: [], drivers: [], bookings: [], activityLog: [] };
+    }
+    if (!fs.existsSync(REGISTRY_FILE)) {
+      return { customers: [], drivers: [], bookings: [], activityLog: [] };
+    }
+    const parsed = JSON.parse(fs.readFileSync(REGISTRY_FILE, 'utf-8')) as Partial<AdminRegistryStore>;
+    return {
+      customers: Array.isArray(parsed.customers) ? parsed.customers.slice(0, 2000) : [],
+      drivers: Array.isArray(parsed.drivers) ? parsed.drivers.slice(0, 1000) : [],
+      bookings: Array.isArray(parsed.bookings) ? parsed.bookings.slice(0, 2000) : [],
+      activityLog: Array.isArray(parsed.activityLog) ? parsed.activityLog.slice(0, 1000) : [],
+    };
+  } catch {
+    return { customers: [], drivers: [], bookings: [], activityLog: [] };
+  }
+}
+
+const ADMIN_REGISTRY: AdminRegistryStore = loadRegistry();
+
+function persistRegistry(): void {
+  try {
+    if (!REGISTRY_FILE.startsWith(REGISTRY_DIR + path.sep)) return;
+    fs.mkdirSync(REGISTRY_DIR, { recursive: true });
+    fs.writeFileSync(REGISTRY_FILE, JSON.stringify(ADMIN_REGISTRY), 'utf-8');
+  } catch {
+    // Keep in-memory state active if filesystem write is restricted
+  }
+}
+
+function logAdminActivity(
+  type: AdminActivityRecord['type'],
+  title: string,
+  detail: string,
+  createdAtMs = Date.now()
+): void {
+  ADMIN_REGISTRY.activityLog.unshift({
+    id: `act_${createdAtMs}_${crypto.randomBytes(2).toString('hex')}`,
+    type,
+    title: sanitizeText(title, 120),
+    detail: sanitizeText(detail, 280),
+    createdAtMs,
+  });
+  ADMIN_REGISTRY.activityLog = ADMIN_REGISTRY.activityLog.slice(0, 1000);
+}
+
+function toMonthKey(ms: number): string {
+  const d = new Date(Number.isFinite(ms) ? ms : Date.now());
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+function toDayKey(ms: number): string {
+  const d = new Date(Number.isFinite(ms) ? ms : Date.now());
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function normalizeMonthParam(raw: unknown): string {
+  const s = String(raw || '').trim();
+  return /^\d{4}-\d{2}$/.test(s) ? s : toMonthKey(Date.now());
+}
+
+function getAvailableMonths(): string[] {
+  const set = new Set<string>([toMonthKey(Date.now())]);
+  ADMIN_REGISTRY.customers.forEach((c) => set.add(toMonthKey(c.createdAtMs)));
+  ADMIN_REGISTRY.drivers.forEach((d) => set.add(toMonthKey(d.createdAtMs)));
+  ADMIN_REGISTRY.bookings.forEach((b) => set.add(toMonthKey(b.createdAtMs)));
+  return Array.from(set).sort((a, b) => b.localeCompare(a));
+}
+
+function buildMonthlySheet(monthKey: string) {
+  const customers = ADMIN_REGISTRY.customers.filter((c) => toMonthKey(c.createdAtMs) === monthKey);
+  const drivers = ADMIN_REGISTRY.drivers.filter((d) => toMonthKey(d.createdAtMs) === monthKey);
+  const bookings = ADMIN_REGISTRY.bookings.filter((b) => toMonthKey(b.createdAtMs) === monthKey);
+  const activeBookings = bookings.filter((b) => b.status !== 'Cancelled');
+
+  const totalRevenue = activeBookings.reduce((acc, b) => acc + (b.totalEstimatedPrice || 0), 0);
+  const totalAdvance = activeBookings.reduce((acc, b) => acc + (b.advancePaid || 0), 0);
+  const totalDiscounts = activeBookings.reduce((acc, b) => acc + (b.discountAmount || 0), 0);
+  const totalBalanceDue = Math.max(0, totalRevenue - totalAdvance);
+
+  const dayMap = new Map<
+    string,
+    {
+      date: string;
+      customersJoined: number;
+      driversJoined: number;
+      bookingsCount: number;
+      revenue: number;
+      advanceCollected: number;
+    }
+  >();
+
+  const ensureDay = (dateKey: string) => {
+    let row = dayMap.get(dateKey);
+    if (!row) {
+      row = {
+        date: dateKey,
+        customersJoined: 0,
+        driversJoined: 0,
+        bookingsCount: 0,
+        revenue: 0,
+        advanceCollected: 0,
+      };
+      dayMap.set(dateKey, row);
+    }
+    return row;
+  };
+
+  customers.forEach((c) => {
+    ensureDay(toDayKey(c.createdAtMs)).customersJoined += 1;
+  });
+  drivers.forEach((d) => {
+    ensureDay(toDayKey(d.createdAtMs)).driversJoined += 1;
+  });
+  bookings.forEach((b) => {
+    const row = ensureDay(toDayKey(b.createdAtMs));
+    row.bookingsCount += 1;
+    if (b.status !== 'Cancelled') {
+      row.revenue += b.totalEstimatedPrice || 0;
+      row.advanceCollected += b.advancePaid || 0;
+    }
+  });
+
+  const dailyRows = Array.from(dayMap.values()).sort((a, b) => b.date.localeCompare(a.date));
+
+  return {
+    month: monthKey,
+    availableMonths: getAvailableMonths(),
+    totals: {
+      customersJoined: customers.length,
+      driversJoined: drivers.length,
+      driversApproved: drivers.filter((d) => d.status === 'Approved').length,
+      driversPending: drivers.filter((d) => d.status === 'Pending Admin Approval').length,
+      driversRejected: drivers.filter((d) => d.status === 'Rejected').length,
+      bookingsCount: bookings.length,
+      bookingsCompleted: bookings.filter((b) => b.status === 'Completed').length,
+      bookingsCancelled: bookings.filter((b) => b.status === 'Cancelled').length,
+      totalRevenue,
+      totalAdvance,
+      totalBalanceDue,
+      totalDiscounts,
+    },
+    dailyRows,
+    customers,
+    drivers: drivers.map((d) => ({
+      id: d.id,
+      fullName: d.fullName,
+      phone: d.phone,
+      cnic: d.cnic,
+      licenseNumber: d.licenseNumber,
+      carName: d.carName,
+      plateNumber: d.plateNumber,
+      city: d.city,
+      tenHourRate: d.tenHourRate,
+      status: d.status,
+      createdAtMs: d.createdAtMs,
+    })),
+    bookings,
+  };
+}
+
+function csvCell(raw: unknown): string {
+  let s = String(raw ?? '').replace(/\r?\n/g, ' ').trim();
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
+  if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+function normalizePasscode(raw: string): string {
+  return raw.toLowerCase().replace(/\s+/g, '');
+}
+
+function verifyAdminPassword(candidateRaw: string): boolean {
+  const candidate = normalizePasscode(candidateRaw);
+  if (!candidate || candidate.length > 128) return false;
+
+  const envPassword = (process.env.ADMIN_PANEL_PASSWORD || '').trim();
+  if (envPassword) {
+    const a = crypto.scryptSync(candidate, 'ped_env_salt_v1', 32);
+    const b = crypto.scryptSync(normalizePasscode(envPassword), 'ped_env_salt_v1', 32);
+    return crypto.timingSafeEqual(a, b);
+  }
+
+  const candidateHash = crypto.scryptSync(candidate, ADMIN_DEFAULT_SALT, 32);
+  const storedHash = Buffer.from(ADMIN_DEFAULT_SCRYPT_HEX, 'hex');
+  if (candidateHash.length !== storedHash.length) return false;
+  return crypto.timingSafeEqual(candidateHash, storedHash);
+}
+
+function createAdminToken(): string {
+  const payload = Buffer.from(
+    JSON.stringify({ role: 'admin', exp: Date.now() + ADMIN_TOKEN_TTL_MS })
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', ADMIN_SESSION_SECRET)
+    .update(payload)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyAdminToken(token: string): boolean {
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [payload, sig] = parts;
+  if (!payload || !sig) return false;
+  const expected = crypto
+    .createHmac('sha256', ADMIN_SESSION_SECRET)
+    .update(payload)
+    .digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8')) as {
+      role?: string;
+      exp?: number;
+    };
+    return parsed.role === 'admin' && typeof parsed.exp === 'number' && parsed.exp > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function requireAdminAuth(req: Request, res: Response, next: NextFunction): void {
+  const authHeader = String(req.headers.authorization || '');
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token || !verifyAdminToken(token)) {
+    res.status(401).json({ error: 'Admin session expired or unauthorized. Please enter the admin password.' });
+    return;
+  }
+  next();
+}
 
 interface RateLimitEntry {
   timestamps: number[];
@@ -316,7 +672,7 @@ async function startServer() {
     if (allowedOrigin) {
       res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
       res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
     }
     if (req.method === 'OPTIONS') {
@@ -516,6 +872,399 @@ async function startServer() {
     } catch {
       res.status(500).json({ error: 'Unable to verify booking fare.' });
     }
+  });
+
+  // Public Registration & Fleet Listing Endpoints (no secrets returned)
+  app.post('/api/registrations/customer', createRateLimiter('reg-customer', 30, 60_000), (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const cnicDigits = String(body.cnic || '').replace(/\D/g, '').slice(0, 13);
+      if (cnicDigits.length !== 13) {
+        res.status(400).json({ error: 'Valid 13-digit CNIC number is required.' });
+        return;
+      }
+      const cnic = `${cnicDigits.slice(0, 5)}-${cnicDigits.slice(5, 12)}-${cnicDigits.slice(12)}`;
+      const name = sanitizeText(body.name, 100) || 'Customer';
+      const phone = sanitizeText(body.phone, 30);
+      const city = sanitizeText(body.city, 60) || 'Karachi';
+
+      const existingIdx = ADMIN_REGISTRY.customers.findIndex((c) => c.cnic === cnic);
+      const record: RegisteredCustomerRecord = {
+        id: existingIdx >= 0 ? ADMIN_REGISTRY.customers[existingIdx].id : `cust_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
+        name,
+        phone,
+        cnic,
+        city,
+        createdAtMs: existingIdx >= 0 ? ADMIN_REGISTRY.customers[existingIdx].createdAtMs : Date.now(),
+      };
+      if (existingIdx >= 0) {
+        ADMIN_REGISTRY.customers[existingIdx] = record;
+      } else {
+        ADMIN_REGISTRY.customers.unshift(record);
+        ADMIN_REGISTRY.customers = ADMIN_REGISTRY.customers.slice(0, 2000);
+        logAdminActivity('CUSTOMER_JOINED', 'New Customer Joined', `${name} (${cnic}) • ${city}`);
+      }
+      persistRegistry();
+      res.json({ ok: true, customer: record });
+    } catch {
+      res.status(500).json({ error: 'Could not save customer registration.' });
+    }
+  });
+
+  app.post('/api/registrations/driver', createRateLimiter('reg-driver', 15, 60_000), (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const cnicDigits = String(body.cnic || '').replace(/\D/g, '').slice(0, 13);
+      if (cnicDigits.length !== 13) {
+        res.status(400).json({ error: 'Valid 13-digit CNIC number is required.' });
+        return;
+      }
+      const cnic = `${cnicDigits.slice(0, 5)}-${cnicDigits.slice(5, 12)}-${cnicDigits.slice(12)}`;
+      const fullName = sanitizeText(body.fullName, 100);
+      const phone = sanitizeText(body.phone, 30);
+      const licenseNumber = sanitizeText(body.licenseNumber, 50);
+      const carName = sanitizeText(body.carName, 80);
+      if (!fullName || !licenseNumber || !carName) {
+        res.status(400).json({ error: 'Full name, driving license number, and car name are required.' });
+        return;
+      }
+
+      const now = Date.now();
+      const rawRate = Number(body.tenHourRate);
+      const tenHourRate = Number.isFinite(rawRate) ? Math.min(1_000_000, Math.max(1000, Math.round(rawRate))) : 6000;
+      const rawSeats = Number(body.seats);
+      const seats = Number.isFinite(rawSeats) ? Math.min(50, Math.max(1, Math.floor(rawSeats))) : 4;
+      const carId = sanitizeText(body.carId, 80) || `partner_${now}`;
+      const record: DriverRegistrationRecord = {
+        id: sanitizeText(body.id, 80) || `drv_${now}_${crypto.randomBytes(2).toString('hex')}`,
+        fullName,
+        phone,
+        cnic,
+        cnicExpiry: sanitizeText(body.cnicExpiry, 30),
+        licenseNumber,
+        licenseExpiry: sanitizeText(body.licenseExpiry, 30),
+        cnicFrontUrl: sanitizeImageRef(body.cnicFrontUrl),
+        cnicBackUrl: sanitizeImageRef(body.cnicBackUrl),
+        licenseFrontUrl: sanitizeImageRef(body.licenseFrontUrl),
+        licenseBackUrl: sanitizeImageRef(body.licenseBackUrl),
+        selfieUrl: sanitizeImageRef(body.selfieUrl),
+        carId,
+        carName,
+        carVariant: sanitizeText(body.carVariant, 80),
+        carMake: sanitizeText(body.carMake, 40) || 'Toyota',
+        carCategory: sanitizeText(body.carCategory, 40) || 'Sedan',
+        carYear: sanitizeText(body.carYear, 12),
+        plateNumber: sanitizeText(body.plateNumber, 30),
+        city: sanitizeText(body.city, 60) || 'Karachi',
+        seats,
+        transmission: sanitizeText(body.transmission, 40) || 'Automatic',
+        fuelType: sanitizeText(body.fuelType, 30) || 'Petrol',
+        tenHourRate,
+        carPhotoUrl: sanitizeImageRef(body.carPhotoUrl) || '/images/car_corolla_altis.jpg',
+        status: 'Pending Admin Approval',
+        rejectionReason: '',
+        createdAtMs: now,
+        updatedAtMs: now,
+      };
+
+      ADMIN_REGISTRY.drivers.unshift(record);
+      ADMIN_REGISTRY.drivers = ADMIN_REGISTRY.drivers.slice(0, 1000);
+      logAdminActivity(
+        'DRIVER_JOINED',
+        'New Driver / Car Owner Joined',
+        `${fullName} • ${carName} (${record.plateNumber || 'No Plate'}) • ${record.city} • Rs. ${tenHourRate.toLocaleString()}/10h`,
+        now
+      );
+      persistRegistry();
+      res.json({ ok: true, id: record.id, carId: record.carId, status: record.status });
+    } catch {
+      res.status(500).json({ error: 'Could not save driver registration.' });
+    }
+  });
+
+  app.post('/api/registrations/booking', createRateLimiter('reg-booking', 30, 60_000), (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const id = sanitizeText(body.id, 64);
+      if (!id) {
+        res.status(400).json({ error: 'Booking reference ID is required.' });
+        return;
+      }
+      const allowedStatuses = new Set(['Requested', 'Confirmed', 'Driver Assigned', 'On the Way', 'Completed', 'Cancelled']);
+      const rawStatus = String(body.status || 'Confirmed');
+      const status = (allowedStatuses.has(rawStatus) ? rawStatus : 'Confirmed') as BookingRegistryRecord['status'];
+      const record: BookingRegistryRecord = {
+        id,
+        carId: sanitizeText(body.carId, 80),
+        carName: sanitizeText(body.carName, 120),
+        carCategory: sanitizeText(body.carCategory, 40),
+        tripType: sanitizeText(body.tripType, 60),
+        pickupCity: sanitizeText(body.pickupCity, 60),
+        pickupAddress: sanitizeText(body.pickupAddress, 240),
+        dropCity: sanitizeText(body.dropCity, 60),
+        dropAddress: sanitizeText(body.dropAddress, 240),
+        dateText: sanitizeText(body.dateText, 40),
+        timeText: sanitizeText(body.timeText, 30),
+        rentalDurationText: sanitizeText(body.rentalDurationText, 80),
+        totalEstimatedPrice: Math.max(0, Math.round(Number(body.totalEstimatedPrice) || 0)),
+        advancePaid: Math.max(0, Math.round(Number(body.advancePaid) || 0)),
+        paymentGateway: sanitizeText(body.paymentGateway, 60) || 'Cash / Escrow',
+        promoCode: sanitizeText(body.promoCode, 32),
+        discountAmount: Math.max(0, Math.round(Number(body.discountAmount) || 0)),
+        pickupOtp: sanitizeText(body.pickupOtp, 8),
+        securityHash: sanitizeText(body.securityHash, 40),
+        customerName: sanitizeText(body.customerName, 100),
+        customerPhone: sanitizeText(body.customerPhone, 30),
+        customerCnic: sanitizeText(body.customerCnic, 25),
+        driverName: sanitizeText(body.driverName, 100),
+        driverPhone: sanitizeText(body.driverPhone, 30),
+        vehiclePlateNumber: sanitizeText(body.vehiclePlateNumber, 30),
+        status,
+        createdAtMs: Number(body.createdAt) || Date.now(),
+      };
+      const idx = ADMIN_REGISTRY.bookings.findIndex((b) => b.id === id);
+      if (idx >= 0) {
+        ADMIN_REGISTRY.bookings[idx] = record;
+      } else {
+        ADMIN_REGISTRY.bookings.unshift(record);
+        ADMIN_REGISTRY.bookings = ADMIN_REGISTRY.bookings.slice(0, 2000);
+        logAdminActivity(
+          'BOOKING_CREATED',
+          'New Booking Order',
+          `${record.customerName || 'Customer'} booked ${record.carName} (${record.pickupCity} → ${record.dropCity}) • Rs. ${record.totalEstimatedPrice.toLocaleString()}`,
+          record.createdAtMs
+        );
+      }
+      persistRegistry();
+      res.json({ ok: true, id: record.id });
+    } catch {
+      res.status(500).json({ error: 'Could not sync booking record.' });
+    }
+  });
+
+  app.get('/api/partner-cars', createRateLimiter('partner-cars', 60, 60_000), (_req: Request, res: Response) => {
+    const cars = ADMIN_REGISTRY.drivers
+      .filter((d) => d.status !== 'Rejected')
+      .map((d) => ({
+        id: d.carId,
+        name: d.carName,
+        variant: d.carVariant || d.carYear,
+        make: d.carMake,
+        category: d.carCategory,
+        dailyRate: d.tenHourRate,
+        tenHourRate: d.tenHourRate,
+        priceDisplay: `Rs. ${d.tenHourRate.toLocaleString()} / 10h`,
+        rateType: '/ 10h',
+        routeSnippet: `${d.city} • Partner Fleet`,
+        fromCity: d.city,
+        toCity: 'Intercity / Local',
+        imageUrl: d.carPhotoUrl || '/images/car_corolla_altis.jpg',
+        engineSpec: `${d.carYear ? `${d.carYear} • ` : ''}${d.carVariant || d.carCategory}`,
+        seats: d.seats,
+        transmission: d.transmission,
+        fuelType: d.fuelType,
+        serviceType: d.status === 'Approved' ? 'Verified Partner Chauffeur' : 'Partner Listed (Pending Review)',
+        isFeatured: true,
+        rating: 5.0,
+        reviewCount: 1,
+        description: `Registered Partner Vehicle${d.plateNumber ? ` (${d.plateNumber})` : ''} with CNIC & driving license submitted for verification.`,
+        features: ['Chilled AC', 'Partner Chauffeur', d.plateNumber ? `Plate: ${d.plateNumber}` : 'City & Intercity'],
+        isPartnerCar: true,
+        partnerDriverName: d.fullName,
+        partnerPhone: d.phone,
+      }));
+    res.json({ count: cars.length, data: cars });
+  });
+
+  // Protected Admin cPanel Routes (Password Gate — NO Google Sign-In)
+  app.post('/api/admin/login', createRateLimiter('admin-login', 20, 15 * 60_000), (req: Request, res: Response) => {
+    const passwordRaw = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!verifyAdminPassword(passwordRaw)) {
+      res.status(401).json({ error: 'Incorrect admin password. Please try again.' });
+      return;
+    }
+    const token = createAdminToken();
+    res.json({ ok: true, token, expiresInMs: ADMIN_TOKEN_TTL_MS });
+  });
+
+  app.get('/api/admin/dashboard', requireAdminAuth, (_req: Request, res: Response) => {
+    const activeBookings = ADMIN_REGISTRY.bookings.filter((b) => b.status !== 'Cancelled');
+    const totalRevenue = activeBookings.reduce((acc, b) => acc + (b.totalEstimatedPrice || 0), 0);
+    const totalAdvance = activeBookings.reduce((acc, b) => acc + (b.advancePaid || 0), 0);
+    const totalDiscounts = activeBookings.reduce((acc, b) => acc + (b.discountAmount || 0), 0);
+    const totalBalanceDue = Math.max(0, totalRevenue - totalAdvance);
+
+    res.json({
+      ok: true,
+      currentMonth: toMonthKey(Date.now()),
+      availableMonths: getAvailableMonths(),
+      summary: {
+        totalCustomers: ADMIN_REGISTRY.customers.length,
+        totalDrivers: ADMIN_REGISTRY.drivers.length,
+        pendingDrivers: ADMIN_REGISTRY.drivers.filter((d) => d.status === 'Pending Admin Approval').length,
+        approvedDrivers: ADMIN_REGISTRY.drivers.filter((d) => d.status === 'Approved').length,
+        rejectedDrivers: ADMIN_REGISTRY.drivers.filter((d) => d.status === 'Rejected').length,
+        totalBookings: ADMIN_REGISTRY.bookings.length,
+        completedBookings: ADMIN_REGISTRY.bookings.filter((b) => b.status === 'Completed').length,
+        cancelledBookings: ADMIN_REGISTRY.bookings.filter((b) => b.status === 'Cancelled').length,
+        totalRevenue,
+        totalAdvance,
+        totalBalanceDue,
+        totalDiscounts,
+      },
+      customers: ADMIN_REGISTRY.customers,
+      drivers: ADMIN_REGISTRY.drivers,
+      bookings: ADMIN_REGISTRY.bookings,
+      activityLog: ADMIN_REGISTRY.activityLog.slice(0, 200),
+    });
+  });
+
+  app.get('/api/admin/monthly-sheet', requireAdminAuth, (req: Request, res: Response) => {
+    const monthKey = normalizeMonthParam(req.query.month);
+    res.json({
+      ok: true,
+      ...buildMonthlySheet(monthKey),
+    });
+  });
+
+  app.get('/api/admin/export-sheet', requireAdminAuth, (req: Request, res: Response) => {
+    const monthKey = normalizeMonthParam(req.query.month);
+    const sheet = buildMonthlySheet(monthKey);
+    const lines: string[] = [];
+
+    lines.push(['PAK E DRIVE - MONTHLY ADMIN SHEET', monthKey].map(csvCell).join(','));
+    lines.push('');
+    lines.push(['SUMMARY METRIC', 'VALUE'].map(csvCell).join(','));
+    lines.push(['Customers Joined', sheet.totals.customersJoined].map(csvCell).join(','));
+    lines.push(['Drivers / Owners Joined', sheet.totals.driversJoined].map(csvCell).join(','));
+    lines.push(['Drivers Approved', sheet.totals.driversApproved].map(csvCell).join(','));
+    lines.push(['Drivers Pending', sheet.totals.driversPending].map(csvCell).join(','));
+    lines.push(['Total Bookings', sheet.totals.bookingsCount].map(csvCell).join(','));
+    lines.push(['Completed Bookings', sheet.totals.bookingsCompleted].map(csvCell).join(','));
+    lines.push(['Cancelled Bookings', sheet.totals.bookingsCancelled].map(csvCell).join(','));
+    lines.push(['Total Revenue (PKR)', sheet.totals.totalRevenue].map(csvCell).join(','));
+    lines.push(['Advance Collected (PKR)', sheet.totals.totalAdvance].map(csvCell).join(','));
+    lines.push(['Balance Due (PKR)', sheet.totals.totalBalanceDue].map(csvCell).join(','));
+    lines.push(['Discounts Given (PKR)', sheet.totals.totalDiscounts].map(csvCell).join(','));
+    lines.push('');
+
+    lines.push(['DAILY BREAKDOWN'].map(csvCell).join(','));
+    lines.push(['Date', 'Customers Joined', 'Drivers Joined', 'Bookings', 'Revenue (PKR)', 'Advance Collected (PKR)'].map(csvCell).join(','));
+    sheet.dailyRows.forEach((r) => {
+      lines.push([r.date, r.customersJoined, r.driversJoined, r.bookingsCount, r.revenue, r.advanceCollected].map(csvCell).join(','));
+    });
+    lines.push('');
+
+    lines.push(['BOOKINGS & PAYMENTS LEDGER'].map(csvCell).join(','));
+    lines.push(['Booking ID', 'Date', 'Customer', 'Phone', 'CNIC', 'Car', 'Route', 'Status', 'Total Fare (PKR)', 'Advance Paid (PKR)', 'Balance Due (PKR)', 'Discount (PKR)', 'Promo Code', 'Gateway', 'Pickup PIN'].map(csvCell).join(','));
+    sheet.bookings.forEach((b) => {
+      const balance = b.status === 'Cancelled' ? 0 : Math.max(0, (b.totalEstimatedPrice || 0) - (b.advancePaid || 0));
+      lines.push([
+        b.id,
+        toDayKey(b.createdAtMs),
+        b.customerName,
+        b.customerPhone,
+        b.customerCnic,
+        b.carName,
+        `${b.pickupCity} -> ${b.dropCity}`,
+        b.status,
+        b.totalEstimatedPrice,
+        b.advancePaid,
+        balance,
+        b.discountAmount,
+        b.promoCode,
+        b.paymentGateway,
+        b.pickupOtp,
+      ].map(csvCell).join(','));
+    });
+    lines.push('');
+
+    lines.push(['DRIVERS & CAR OWNERS'].map(csvCell).join(','));
+    lines.push(['Driver ID', 'Date', 'Full Name', 'Phone', 'CNIC', 'License No.', 'Car', 'Plate No.', 'City', 'Rate/10h (PKR)', 'Status'].map(csvCell).join(','));
+    sheet.drivers.forEach((d) => {
+      lines.push([d.id, toDayKey(d.createdAtMs), d.fullName, d.phone, d.cnic, d.licenseNumber, d.carName, d.plateNumber, d.city, d.tenHourRate, d.status].map(csvCell).join(','));
+    });
+    lines.push('');
+
+    lines.push(['REGISTERED CUSTOMERS'].map(csvCell).join(','));
+    lines.push(['Customer ID', 'Date', 'Name', 'Phone', 'CNIC', 'City'].map(csvCell).join(','));
+    sheet.customers.forEach((c) => {
+      lines.push([c.id, toDayKey(c.createdAtMs), c.name, c.phone, c.cnic, c.city].map(csvCell).join(','));
+    });
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="PAK-E-DRIVE-Monthly-Sheet-${monthKey}.csv"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(`\uFEFF${lines.join('\r\n')}`);
+  });
+
+  app.post('/api/admin/drivers/:id/status', requireAdminAuth, (req: Request, res: Response) => {
+    const id = sanitizeText(req.params.id, 80);
+    const statusRaw = String(req.body?.status || '');
+    if (statusRaw !== 'Approved' && statusRaw !== 'Rejected' && statusRaw !== 'Pending Admin Approval') {
+      res.status(400).json({ error: 'Invalid status value.' });
+      return;
+    }
+    const driver = ADMIN_REGISTRY.drivers.find((d) => d.id === id);
+    if (!driver) {
+      res.status(404).json({ error: 'Driver registration not found.' });
+      return;
+    }
+    driver.status = statusRaw;
+    driver.rejectionReason = statusRaw === 'Rejected' ? sanitizeText(req.body?.reason, 300) : '';
+    driver.updatedAtMs = Date.now();
+    logAdminActivity(
+      statusRaw === 'Approved' ? 'DRIVER_APPROVED' : 'DRIVER_REJECTED',
+      `Driver ${statusRaw}`,
+      `${driver.fullName} • ${driver.carName} (${driver.plateNumber || 'No Plate'})`
+    );
+    persistRegistry();
+    res.json({ ok: true, driver });
+  });
+
+  app.delete('/api/admin/drivers/:id', requireAdminAuth, (req: Request, res: Response) => {
+    const id = sanitizeText(req.params.id, 80);
+    const target = ADMIN_REGISTRY.drivers.find((d) => d.id === id);
+    if (!target) {
+      res.status(404).json({ error: 'Driver registration not found.' });
+      return;
+    }
+    ADMIN_REGISTRY.drivers = ADMIN_REGISTRY.drivers.filter((d) => d.id !== id);
+    logAdminActivity('DRIVER_DELETED', 'Driver Removed', `${target.fullName} • ${target.carName}`);
+    persistRegistry();
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/admin/customers/:id', requireAdminAuth, (req: Request, res: Response) => {
+    const id = sanitizeText(req.params.id, 80);
+    const target = ADMIN_REGISTRY.customers.find((c) => c.id === id);
+    if (!target) {
+      res.status(404).json({ error: 'Customer record not found.' });
+      return;
+    }
+    ADMIN_REGISTRY.customers = ADMIN_REGISTRY.customers.filter((c) => c.id !== id);
+    logAdminActivity('CUSTOMER_DELETED', 'Customer Removed', `${target.name} (${target.cnic})`);
+    persistRegistry();
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/bookings/:id/status', requireAdminAuth, (req: Request, res: Response) => {
+    const id = sanitizeText(req.params.id, 64);
+    const allowedStatuses = new Set(['Requested', 'Confirmed', 'Driver Assigned', 'On the Way', 'Completed', 'Cancelled']);
+    const statusRaw = String(req.body?.status || '');
+    if (!allowedStatuses.has(statusRaw)) {
+      res.status(400).json({ error: 'Invalid booking status.' });
+      return;
+    }
+    const booking = ADMIN_REGISTRY.bookings.find((b) => b.id === id);
+    if (!booking) {
+      res.status(404).json({ error: 'Booking not found.' });
+      return;
+    }
+    booking.status = statusRaw as BookingRegistryRecord['status'];
+    logAdminActivity('BOOKING_STATUS', `Booking ${statusRaw}`, `${booking.id} • ${booking.carName} • ${booking.customerName}`);
+    persistRegistry();
+    res.json({ ok: true, booking });
   });
 
   app.post('/api/chat', createRateLimiter('chat', 30, 60_000), async (req: Request, res: Response) => {
@@ -925,6 +1674,11 @@ ${logSnippet}`;
   </script>
 </body>
 </html>`);
+  });
+
+  // Ensure unmatched /api/* endpoints always return JSON 404 (never HTML)
+  app.all(/^\/api(?:\/|$)/, (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API endpoint not found. Please refresh the app and try again.' });
   });
 
   if (IS_PROD) {

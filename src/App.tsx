@@ -32,6 +32,7 @@ import { AboutAppDialog } from './dialogs/AboutAppDialog';
 import { FaqSupportDialog } from './dialogs/FaqSupportDialog';
 import { DriverRatingModal } from './dialogs/DriverRatingModal';
 import { PromoVouchersDialog } from './dialogs/PromoVouchersDialog';
+import { RoleEntryGateModal } from './dialogs/RoleEntryGateModal';
 
 import { MessageCircle, Maximize2, Minimize2 } from 'lucide-react';
 import { AppSplashScreen } from './components/AppSplashScreen';
@@ -74,7 +75,9 @@ export const App: React.FC = () => {
     reviewingBooking,
     setReviewingBooking,
     showPromoVouchers,
-    setShowPromoVouchers
+    setShowPromoVouchers,
+    showRoleGate,
+    setShowRoleGate
   } = useApp();
 
   const isNativePlatform = Capacitor.isNativePlatform();
@@ -101,6 +104,8 @@ export const App: React.FC = () => {
     const listenerPromise = CapApp.addListener('backButton', () => {
       if (isDrawerOpen) {
         setIsDrawerOpen(false);
+      } else if (showRoleGate) {
+        setShowRoleGate(false);
       } else if (showLiveTracking) {
         setShowLiveTracking(false);
       } else if (detailCar) {
@@ -159,8 +164,10 @@ export const App: React.FC = () => {
     showBuildLogAnalyzer,
     showPrivacyPolicy,
     showAboutApp,
+    showRoleGate,
     activeTab,
     setActiveTab,
+    setShowRoleGate,
     setShowLiveTracking,
     setDetailCar,
     setBookingCar,
@@ -392,6 +399,12 @@ export const App: React.FC = () => {
       {showPromoVouchers && (
         <PromoVouchersDialog
           onDismiss={() => setShowPromoVouchers(false)}
+        />
+      )}
+
+      {showRoleGate && (
+        <RoleEntryGateModal
+          onDismiss={() => setShowRoleGate(false)}
         />
       )}
     </>

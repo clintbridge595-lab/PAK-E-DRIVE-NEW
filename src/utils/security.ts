@@ -193,3 +193,42 @@ export async function computeBookingIntegrityCode(payload: {
   const p2 = (h2 >>> 0).toString(16).toUpperCase().padStart(8, '0').slice(0, 4);
   return `PED-${p1}-${p2}`;
 }
+
+/**
+ * Compresses an uploaded image file to a safe, compact JPEG data URL
+ * so CNIC, driving license, selfie, and vehicle photos upload reliably on mobile networks.
+ */
+export async function compressImageToDataUrl(
+  file: File | Blob,
+  maxDimension = 900,
+  quality = 0.72
+): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not read the selected image file.'));
+      el.src = objectUrl;
+    });
+
+    const scale = Math.min(1, maxDimension / Math.max(img.width || 1, img.height || 1));
+    const width = Math.max(1, Math.round((img.width || 1) * scale));
+    const height = Math.max(1, Math.round((img.height || 1) * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Image processing failed on this device.');
+    ctx.drawImage(img, 0, 0, width, height);
+
+    let dataUrl = canvas.toDataURL('image/jpeg', quality);
+    if (dataUrl.length > 320_000) {
+      dataUrl = canvas.toDataURL('image/jpeg', 0.56);
+    }
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}

@@ -46,6 +46,7 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({ isOpen, onCl
     setShowPrivacyPolicy,
     setShowAboutApp,
     setShowFaqSupport,
+    setShowRoleGate,
     setPaymentCar,
     fleet
   } = useApp();
@@ -182,6 +183,17 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({ isOpen, onCl
           <button
             onClick={() => {
               onClose();
+              setShowRoleGate(true);
+            }}
+            className="w-full flex items-center gap-3 px-3 py-2.5 text-sm font-bold text-[#5038ED] bg-indigo-50/70 hover:bg-indigo-100 rounded-xl text-left cursor-pointer"
+          >
+            <User className="w-4 h-4 text-[#5038ED]" />
+            <span>Register / Switch Role (Customer / Driver)</span>
+          </button>
+
+          <button
+            onClick={() => {
+              onClose();
               setShowDriverPartnerDialog(true);
             }}
             className="w-full flex items-center gap-3 px-3 py-2.5 text-sm font-semibold text-gray-900 hover:bg-gray-100 rounded-xl text-left"
@@ -232,7 +244,7 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({ isOpen, onCl
           >
             <span className="flex items-center gap-3">
               <ClipboardCheck className="w-4 h-4 text-[#132238]" />
-              <span>Admin cPanel — Verifications</span>
+              <span>Admin cPanel (Password Login)</span>
             </span>
             {isAdmin &&
               driverVerifications.filter(
